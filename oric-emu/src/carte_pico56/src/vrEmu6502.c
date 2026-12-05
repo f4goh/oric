@@ -9,6 +9,7 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 #include <assert.h>
 
 #if PICO_BUILD
@@ -121,6 +122,22 @@ static const uint8_t UNSTABLE_MAGIC_CONST = 0xee; // common values are 0x00, 0xe
 
 uint8_t cpuSize(){
     return sizeof(cpuSave);
+}
+
+VR_EMU_6502_DLLEXPORT void vrEmu6502SaveState(const VrEmu6502* vr6502, void* dst)
+{
+    if (vr6502 && dst)
+    {
+        memcpy(dst, vr6502, sizeof(cpuSave));
+    }
+}
+
+VR_EMU_6502_DLLEXPORT void vrEmu6502LoadState(VrEmu6502* vr6502, const void* src)
+{
+    if (vr6502 && src)
+    {
+        memcpy(vr6502, src, sizeof(cpuSave));
+    }
 }
 
 

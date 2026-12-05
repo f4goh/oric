@@ -1,162 +1,165 @@
-# ORIC Atmos VGA Emulator Based on RP2040
+# Émulateur ORIC Atmos VGA + Microdisc sur RP2040 (`oric-emu`)
 
-## Overview
+## Genèse & Évolution du projet
 
-I designed and built an ORIC Atmos emulator running on the RP2040 microcontroller with VGA video output. The project is based on the excellent Pico-56 emulator available at:
+Ce projet est un émulateur **Oric Atmos** complet sur microcontrôleur **Raspberry Pi Pico (RP2040)** avec sortie vidéo **VGA** générée par PIO.
 
-https://github.com/visrealm/pico-56
+1. **Point de départ — Carte [Pico-56](https://github.com/visrealm/pico-56) (`src/carte_pico56`)** :
+   Le projet a d'abord été développé sur la carte **Pico-56** (VGA 12 bits RGB `4-4-4` `640×480 @ 60 Hz`, audio Dual PWM mono sur `GPIO 20/21`, clavier PS/2, manette NES, lecteur MicroSD `SPI0`).
+2. **Évolution — Carte dédiée Oric (`src/carte_f4goh`)** :
+   Un PCB spécifique (**Oric-Emu / F4GOH**) a ensuite été conçu autour du RP2040 pour coller aux besoins de l'Oric Atmos et ajouter les périphériques absents de la Pico-56 :
+   - **Connecteur clavier physique Oric Atmos** (matrice 8×8 sur `GPIO 5..11` via 74HCT138) en plus du clavier PS/2,
+   - **Interface série ACIA 6551** (`UART0` sur `GPIO 12/13` : `LLIST` / `LPRINT` / terminal série à 115200 bauds),
+   - **Bus I²C0** (`GPIO 20/21`, scan et accès depuis le moniteur / BASIC),
+   - **VGA 3 bits** (`GPIO 0..4`) avec palettes sélectionnables (**RGB Couleur**, **Vert CRT**, **Ambre CRT**, **Noir & Blanc**),
+   - **Audio PWM mono** dédié sur `GPIO 28`.
 
-However, the hardware has been completely redesigned around a custom PCB to better match the requirements of the ORIC platform and to integrate additional peripherals and features.
+Les **deux cartes** partagent désormais le même cœur d'émulation à jour : **Microdisc (`.DSK` `MFM_DISK`) sans PSRAM**, **streaming `.TAP` multi-blocs**, **Configurateur OSD (`F4`)**, **Mini-Moniteur 6502 (`F3`)** et **Mini-Assembleur Wozniak (`A`)**.
 
-![oric-emu-pcb](images/oric-emu-pcb.jpg)
+| Carte dédiée Oric (`carte_f4goh`) | Carte d'origine (`carte_pico56`) |
+| :---: | :---: |
+| ![oric-emu-pcb](images/oric-emu-pcb.jpg) | ![pico56](images/pico56.png) |
 
-## Hardware
+---
 
-The emulator is built around a Raspberry Pi Pico (RP2040) and provides:
+## Firmwares prêts à flasher (`uf2_firmware/`)
 
-* VGA video output
-* PS/2 keyboard support
-* microSD card storage
-* NES controller support with online web configuration
-* I²C bus connectivity
-* ACIA 6551 on Serial TX/TX Bus
-* Audio output generated entirely in software
-* Real Atmos keyboard connector
+| Carte cible | Sources PlatformIO | Firmware `.uf2` | Vidéo & Audio | Extensions |
+| :--- | :--- | :--- | :--- | :--- |
+| **Carte F4GOH Oric** *(recommandée)* | [src/carte_f4goh](src/carte_f4goh/README.md) | [oric_rp2040_vga_dsk.uf2](uf2_firmware/oric_rp2040_vga_dsk.uf2) | VGA 3 bits (`GP0..4`) + palettes CRT, PWM mono (`GP28`) | Clavier Oric (`GP5..11`), UART ACIA 6551 (`GP12/13`), I²C0 (`GP20/21`), PS/2, NES, SD |
+| **Carte Pico-56** | [src/carte_pico56](src/carte_pico56/README.md) | [carte_pico56_oric_vga_dsk.uf2](uf2_firmware/carte_pico56_oric_vga_dsk.uf2) | VGA 12 bits RGB `4-4-4` (`GP0..13`), Dual PWM mono (`GP20/21`) | PS/2, NES, SD *(sans clavier Oric, sans UART, sans I²C)* |
 
-![clavier](images/clavier.jpg)
+### Flashage d'un fichier `.uf2`
 
-The NES gamepad proved to be an excellent choice. It is comfortable to use with both hands and requires only three signal wires, making integration simple and efficient.
+Maintenez le bouton **BOOTSEL** du Raspberry Pi Pico enfoncé tout en le branchant en USB au PC. Un lecteur **`RPI-RP2`** apparaît : glissez-déposez simplement le fichier `.uf2` correspondant à votre carte. Le Pico redémarre automatiquement sur l'émulateur.
 
-![nes](images/nes.png)
+![demarrage](images/img04.png)
 
-## Programming a UF2 File
+---
 
-To program a Raspberry Pi Pico with a UF2 file, press and hold the **BOOTSEL** button while connecting the Pico to your computer with a USB cable. A new USB drive named **RPI-RP2** will appear. Simply drag and drop the **.uf2** file onto this drive. The file will be copied automatically, and the Pico will reboot and start running the new program.
+## Brochage GPIO détaillé des deux cartes
 
+### Carte F4GOH Oric (`src/carte_f4goh`)
 
-## Game Loading System
+| Fonction | GPIO RP2040 | Détails |
+| :--- | :---: | :--- |
+| **VGA Sync (`PIO0`)** | `0, 1` | `HSYNC=0`, `VSYNC=1` |
+| **VGA RGB 3 bits (`PIO0`)** | `2, 3, 4` | `R=2`, `G=3`, `B=4` |
+| **Matrice Clavier Oric** | `5..11` | `OUT=5..10` (3 bits colonne + 3 bits ligne via 74HCT138), `IN=11` |
+| **UART0 (ACIA 6551)** | `12, 13` | `TX=12`, `RX=13` (115200 bauds, `LLIST`/`LPRINT`/terminal) |
+| **Clavier PS/2 (`PIO1`)** | `14, 15` | `DATA=14`, `CLK=15` (AZERTY FR / QWERTY US) |
+| **Carte MicroSD (`SPI0`)** | `16..19` | `MISO=16`, `CS=17`, `SCK=18`, `MOSI=19` |
+| **Bus I²C0** | `20, 21` | `SDA=20`, `SCL=21` (scan moniteur `I2C` & BASIC `!I2CW`/`!I2CR`) |
+| **Manette NES (`PIO1`)** | `22, 26, 27` | `CLK=22`, `LATCH=26`, `DATA=27` |
+| **LED d'activité** | `25` | LED embarquée Pico (activité SD) |
+| **Audio PWM** | `28` | Sortie PWM mono (AY-3-8910) |
 
-Games are stored on the microSD card using two files per title:
+### Carte Pico-56 (`src/carte_pico56`)
 
-* A `.tap` file containing the original ORIC tape image.
-* A `.csv` file containing the game configuration.
+| Fonction | GPIO RP2040 | Détails |
+| :--- | :---: | :--- |
+| **VGA Sync (`PIO0`)** | `0, 1` | `HSYNC=0`, `VSYNC=1` |
+| **VGA RGB 12 bits (`PIO0`)** | `2..13` | 4 bits par couleur (`B`, `G`, `R` — `640×480 @ 60 Hz` doublé `320×240`) |
+| **Clavier PS/2 (`PIO1`)** | `14, 15` | `DATA=14`, `CLK=15` (AZERTY FR / QWERTY US) |
+| **Carte MicroSD (`SPI0`)** | `16..19` | `MISO=16`, `CS=17`, `SCK=18`, `MOSI=19` (`SD_SCK_MHZ(16)`) |
+| **Audio Dual PWM Mono** | `20, 21` | Même signal mono sur les deux voies PWM (même slice) |
+| **Manette NES (`PIO1`)** | `22, 26, 27` | `CLK=22`, `LATCH=26`, `DATA=27` |
+| **LED d'activité** | `25` | LED embarquée Pico |
 
-For example:
+#### Adaptations logicielles spécifiques à la Pico-56
+- **VIA 6522 (`via6522.c`)** : le strobe imprimante (`uart_putc(uart0, ...)` sur front descendant de `PB4`) est conditionné à `#ifdef PIN_UART_TX` (`GPIO 12/13` étant affectés au VGA), évitant tout blocage sur les jeux multi-blocs (*Harrier Attack*, *Frelon*, *Scuba Dive*).
+- **Pilote VGA 12 bits (`vga.c`)** : buffers de scanline statiques alignés (`s_rgbBufferEven` / `s_rgbBufferOdd`), boucle `vgaLoop` exécutée en RAM (`__time_critical_func`) et suppression du diviseur matériel dans l'IRQ DMA.
+- **Carte MicroSD (`bus.c`, `arduino_hal.cpp`)** : initialisation `SPI0` à `16 MHz` (`SD_SCK_MHZ(16)`) après `videoInit()`.
 
-```text
-xenon.tap
-xenon.csv
-```
+---
 
-The CSV file stores:
+## Fonctionnalités communes
 
-* The game title.
-* Controller-to-keyboard mappings used by the emulator.
+### 1. Contrôleur disquette Microdisc (`.DSK` `MFM_DISK`) sans PSRAM
+- Émulation **WD1793** + ROM Microdisc (8 Ko en Flash) + **Overlay RAM 16 Ko (`$C000-$FFFF`)**.
+- **Streaming piste par piste sur carte SD** (`6,4 Ko` en SRAM par lecteur, soit `12,8 Ko` au total) : fonctionne dans les `264 Ko` de SRAM du RP2040 sans PSRAM externe.
+- Ouverture en mode `"r+"` (lecture/écriture sans troncature), écriture directe sur SD et auto-sauvegarde différée (`microdisc_autoflush`).
 
-[NES → ORIC-EMU Mapper](https://f4goh.github.io/oric/oric-emu/)
+### 2. Streaming `.TAP` multi-blocs & `CSAVE`
+- Chargement rapide `.TAP` en streaming (`512 o` de cache secteur) avec prise en charge complète des programmes **multi-blocs** (*Frelon*, *Harrier Attack*, *Scuba Dive*, etc.) et sauvegarde **`CSAVE`** sur MicroSD.
+- Auto-frappe **`CLOAD""`** directement depuis le menu OSD.
 
-Loading times are extremely fast compared to the original tape system.
+### 3. Configurateur OSD intégré (`F4` / `F11` / `F12` ou `Select + Start` NES)
+Plus besoin de fichiers `.csv` par jeu ni de configurateur web externe : tout se règle à l'écran et est sauvegardé dans **`/oric.cfg`** sur la carte SD :
+- **`1:FIC`** : insertion / sauvegarde / éjection `.DSK` (`A:`), boot Microdisc, navigateur `.TAP`, auto-`CLOAD""`, captures `.BMP` (`CAPTURE.BMP`), snapshots `.SNA` (`QUICK.SNA`).
+- **`2:CFG`** : mode machine (**Atmos Simple (TAP)** / **Atmos Microdisc**), clavier **AZERTY FR / QWERTY US**, palette vidéo *(carte F4GOH)*, muet / volume (`25 %..100 %`) / filtre DC audio, preset manette NES.
+- **`3:INF`** : informations système, état SD, scan I²C0 *(carte F4GOH)*, état manette NES en direct.
+- **`4:PAD`** : mappage personnalisé bouton par bouton de la manette NES vers n'importe quelle touche Oric.
 
-Most games run correctly, although a few titles such as *Frelon* still require investigation, as they stop after the introduction screen.
+| Onglet `1:FIC` | Onglet `2:CFG` | Onglet `PAD` (Mapping NES) |
+| :---: | :---: | :---: |
+| ![img06](images/img06.png) | ![img07](images/img07.png) | ![img10](images/img10.png) |
 
-## Audio Emulation
+*(Note : ces captures proviennent de la maquette RP2350 ; sur RP2040, les onglets sont `1:FIC`, `2:CFG`, `3:INF`, `4:PAD` sans les options PSRAM/USB-Host.)*
 
-The AY-3-8910 sound chip is fully emulated in software.
+### 4. Mini-Moniteur 6502 (`F3`) & Mini-Assembleur Wozniak (`A [addr]`)
+Le moniteur intégré (`F3`) inclut un **Mini-Assembleur 6502 interactif** inspiré de celui de Steve Wozniak (Apple II), adapté aux routines ROM de l'Oric Atmos (`CLS`, `PRINT`, `GETKEY`, `HIRES`, `TEXT`, `ZAP`, `EXPLODE`, `SHOOT`, `PING`, etc.) avec calcul automatique des sauts relatifs :
 
-The audio quality is excellent, and I cannot hear any noticeable difference compared to the original hardware. The implementation also allows additional virtual AY chips to be mapped at dedicated addresses. Audio mixing is handled automatically by the emulator.
+- Documentation complète & exemple vidéo `$BB80` : **[readme_woz.md](readme_woz.md)**
+- Tests unitaires (56 mnémoniques / 13 modes) : **[test_asm_unitaire.md](test_asm_unitaire.md)**
 
-## Peripheral Emulation
+| Aide du Moniteur (`H`) | Mode Assembleur (`A 0500`) | Désassemblage (`D 0500`) |
+| :---: | :---: | :---: |
+| ![img05](images/img05.png) | ![asm01](images/asm01.png) | ![asm02](images/asm02.png) |
 
-### ACIA 6551
+Exécution directe depuis le BASIC Oric via `CALL #0500` :
 
-The ACIA 6551 (J5) serial interface has been successfully emulated and is fully operational.
-* gpio 12 TX
-* gpio 13 RX
+![asm03](images/asm03.png)
 
-### I²C Bus
+---
 
-The I²C bus (J7) implementation is working correctly. The remaining task is to add dedicated monitor commands to simplify bus management and peripheral control.
-* gpio 20 SDA
-* gpio 21 SCL
+## Raccourcis & Commandes du Moniteur (`F3`)
 
+| Touche / Combinaison | Action |
+| :--- | :--- |
+| **`F1`** | Envoi d'une interruption **NMI** |
+| **`F2`** | **Reset** à froid de l'Oric Atmos |
+| **`F3`** | Ouvre le **Mini-Moniteur / Débogueur 6502** |
+| **`F4` / `F11` / `F12`** *(ou `Select + Start` NES)* | Ouvre le **Configurateur OSD** |
 
-## Built-In Monitor and Development Tools
+Commandes du Moniteur (`F3`) :
+- `H` / `?` : Aide
+- `A [addr]` / `ASM [addr]` : Entrer dans le **Mini-Assembleur Wozniak** (`Entrée` vide, `.`, `Q` ou `ESC` pour revenir au moniteur)
+- `M <addr>` : Dump mémoire hex/ASCII (25 lignes, `Entrée` pour continuer)
+- `D <addr>` : Désassembleur 6502 + tags I/O Oric (`Entrée` pour continuer)
+- `R` / `S` / `G [addr]` : Registres CPU/VIA/TAP, Pas-à-pas, Continuer l'exécution
+- `MM <addr> <v...>` / `F <addr> <n> <v>` : Modifier / Remplir une zone RAM
+- `FW <addr> <n> <f>` / `FR <addr> <f>` : Sauver / Charger un bloc binaire `.BIN` sur SD
+- `SNS <f>` / `SNL <f>` : Sauver / Charger un snapshot `.SNA`
+- `BMP <f>` : Capture d'écran en `.BMP`
+- `I2C` *(carte F4GOH)* / `DIR` / `TAPE` / `RESET` / `Q`
 
-Several development and debugging tools have been integrated directly into the emulator:
+---
 
-* Memory viewer
-* 6502 disassembler
-* Memory block save to microSD card
-* Snapshot functionality
-* Screen capture export to BMP image files
+## Périphériques, Prototype & Captures
 
-These tools greatly simplify software development, debugging, and system analysis.
-
-## Tape Support
-
-The `CSAVE` functionality has now been completed and is fully operational, allowing programs and data to be saved using ORIC-compatible mechanisms.
-
-## Current Status
-
-The emulator already provides:
-
-* Accurate ORIC Atmos emulation
-* VGA output
-* PS/2 keyboard support
-* NES controller support 
-* Fast game loading from microSD
-* AY-3-8910 audio emulation
-* ACIA 6551 emulation
-* Memory monitor and disassembler
-* Snapshot support
-* BMP screen capture
-* I²C bus support
-* CSAVE functionality
-* LLIST and LPRINT to serial output at 115200 bauds
-
-Future work will mainly focus on improving compatibility with a few remaining games and expanding the monitor with dedicated I²C management commands.
-
-The project demonstrates that a modern RP2040 microcontroller is powerful enough to recreate the ORIC Atmos experience while adding features that would have been impossible on the original hardware.
-
-## The prototype
-
-![proto](images/proto.jpg)
-
-## Inside the monitor and some print screen
+| Clavier physique Oric | Manette NES | Prototype |
+| :---: | :---: | :---: |
+| ![clavier](images/clavier.jpg) | ![nes](images/nes.png) | ![proto](images/proto.jpg) |
 
 | | |
-|---|---|
+| :---: | :---: |
 | ![DEASM](images/DEASM.png) | ![DEBUT](images/DEBUT.png) |
 | ![DUMP](images/DUMP.png) | ![MUSH](images/MUSH.png) |
 | ![TOMB](images/TOMB.png) | ![XENON](images/XENON.png) |
-|  |  |
 
-## Hardware 
+---
+
+## Matériel, Schéma & Nomenclature (Carte F4GOH)
 
 ![sch](schematics/oric_emu.png)
 
 ![board](images/oric-emu-board.png)
 
-## Built-in Development and Debugging Tools
-
-- F1 NMI
-- F2 RESET
-- F3 Enter monitor
-
-Several development and debugging tools are integrated directly into the emulator:
-
-- **Memory Dump**: `M <addr>`
-- **6502 Disassembler**: `D <addr>`
-- **Save Memory Block to microSD Card**: `FW <addr> <len> <file>`
-- **Snapshot Save/Load**:
-  - Save: `SNS <file>`
-  - Load: `SNL <file>`
-- **Export Screenshot as BMP Image**: `BMP <file>`
-
-## BOM
+### BOM (Carte F4GOH Oric-Emu)
 
 | Catégorie | Qté | Références | Valeur / Composant |
-|------------|----:|------------|-------------------|
+| :--- | :---: | :--- | :--- |
 | Résistance | 3 | R1-R3 | 100 Ω |
 | Résistance | 2 | R4, R5 | 68 Ω |
 | Résistance | 5 | R6, R9, R10, R12, R14 | 1 kΩ |
@@ -176,21 +179,20 @@ Several development and debugging tools are integrated directly into the emulato
 | Divers | 1 | J3 | SIL-100-02 |
 | Divers | 1 | J4 | CONN-SIL15 |
 | Divers | 1 | J6 | PS/2 |
-| Divers | 1 | J7 | — |
+| Divers | 1 | J7 | I²C0 |
 | Divers | 1 | J8 | CONN-SIL7 |
 | Divers | 1 | J9 | CONN-SIL3 |
 | Divers | 1 | J10 | PADS |
 | Divers | 4 | PT1-PT4 | ENTRETOISE |
 
-# pico56 board
+---
 
-There is also a firmware compatible with [pico56 board](https://github.com/visrealm/pico-56)
-but with some change
+## Compilation (PlatformIO)
 
-- No external ORIC keyboard
-- No Serial TRX
-- No I²C Bus
+```bash
+# Pour la carte F4GOH Oric :
+cd src/carte_f4goh && pio run
 
-
-![pico56](images/pico56.png)
-
+# Pour la carte Pico-56 :
+cd src/carte_pico56 && pio run
+```

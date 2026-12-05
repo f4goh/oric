@@ -1,12 +1,8 @@
 /*
- * Project: pico-56 - pio utilities
- *
- * Copyright (c) 2023 Troy Schrapel
- *
- * This code is licensed under the MIT license
- *
- * https://github.com/visrealm/pico-56
- *
+ * Troy's HBC-56 Emulator
+ * Copyright (c) 2021 Troy Schrapel
+ * Adapted for ORIC ATMOS FOR ONE GAME PAD
+ * F4GOH 2026
  */
 
 #pragma once

@@ -1,57 +1,52 @@
 /*
- * Troy's HBC-56 Emulator
- * Copyright (c) 2021 Troy Schrapel
- * Adapted for ORIC ATMOS FOR ONE GAME PAD
- * F4GOH 2026
+ * Pilote VGA PIO0 + DMA (Core 1)
  */
 
-#pragma once
+#ifndef VGA_H
+#define VGA_H
 
-#include <inttypes.h>
 #include <stdbool.h>
+#include <stdint.h>
 
-typedef struct
-{
-  uint32_t displayPixels;
-  uint32_t frontPorchPixels;
-  uint32_t syncPixels;
-  uint32_t backPorchPixels;
-  uint32_t totalPixels;
-  float freqHz;
-  bool syncHigh;
+#define VGA_MAX_VIRTUAL_WIDTH 640U
+
+typedef struct {
+    uint32_t displayPixels;
+    uint32_t frontPorchPixels;
+    uint32_t syncPixels;
+    uint32_t backPorchPixels;
+    uint32_t totalPixels;
+    float    freqHz;
+    bool     syncHigh;
 } VgaSyncParams;
 
-typedef struct
-{
-  uint32_t pixelClockKHz;
-  VgaSyncParams hSyncParams;
-  VgaSyncParams vSyncParams;
-  uint32_t hPixelScale;
-  uint32_t vPixelScale;
-  uint32_t hVirtualPixels;
-  uint32_t vVirtualPixels;
-  float pioDivider;
-  float pioFreqKHz;
-  float pioClocksPerPixel;
-  float pioClocksPerScaledPixel;
+typedef struct {
+    uint32_t      pixelClockKHz;
+    VgaSyncParams hSyncParams;
+    VgaSyncParams vSyncParams;
+    uint32_t      hPixelScale;
+    uint32_t      vPixelScale;
+    uint32_t      hVirtualPixels;
+    uint32_t      vVirtualPixels;
+    float         pioDivider;
+    float         pioFreqKHz;
+    float         pioClocksPerPixel;
+    float         pioClocksPerScaledPixel;
 } VgaParams;
 
-//typedef void (*vgaScanlineRgbFn)(uint16_t y, VgaParams* params, uint16_t* pixels);
-typedef void (*vgaScanlineRgbFn)(uint16_t y, VgaParams* params, uint8_t* pixels);
+typedef void (*vgaScanlineRgbFn)(uint16_t y, VgaParams *params, uint8_t *pixels);
 typedef void (*vgaEndOfFrameFn)(uint64_t frameNumber);
-typedef void (*vgaEndOfScanlineFn)();
+typedef void (*vgaEndOfScanlineFn)(void);
 
-extern uint32_t vgaMinimumPioClockKHz(VgaParams* params);
-
-typedef struct
-{
-  VgaParams params;
-  vgaScanlineRgbFn scanlineFn;
-  vgaEndOfFrameFn endOfFrameFn;
-  vgaEndOfScanlineFn endOfScanlineFn;
+typedef struct {
+    VgaParams          params;
+    vgaScanlineRgbFn   scanlineFn;
+    vgaEndOfFrameFn    endOfFrameFn;
+    vgaEndOfScanlineFn endOfScanlineFn;
 } VgaInitParams;
 
+uint32_t      vgaMinimumPioClockKHz(const VgaParams *params);
+void          vgaInit(VgaInitParams params);
+VgaInitParams vgaCurrentParams(void);
 
-void vgaInit(VgaInitParams params);
-
-VgaInitParams vgaCurrentParams();
+#endif /* VGA_H */

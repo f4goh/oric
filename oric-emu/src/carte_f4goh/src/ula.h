@@ -1,52 +1,58 @@
-#ifndef ULA_H
-#define ULA_H
+/*
+ * Emulation ULA Oric Atmos (rendu ligne texte/HIRES, clignotement, mode moniteur)
+ */
 
-#include <stdint.h>
+#ifndef ORIC_ULA_H
+#define ORIC_ULA_H
+
 #include <stdbool.h>
+#include <stdint.h>
+#include "config.h"
 
-//#include "videoMemLores.h"
-//#include "videoMemHires.h"
-#include "bus.h"
+#define ORIC_FRAMEBUFFER_SIZE (ORIC_SCREEN_WIDTH / 2U) /* 120 octets = 240 pixels 4-bit */
 
+#define PATTR_50HZ  0x02U
+#define PATTR_HIRES 0x04U
 
-#define ORIC_FREQUENCY     1000000
-#define ORIC_MAX_TAPE_SIZE (1 << 16)
+#define LATTR_ALT   0x01U
+#define LATTR_DSIZE 0x02U
+#define LATTR_BLINK 0x04U
 
-#define ORIC_SCREEN_WIDTH  240
-#define ORIC_SCREEN_HEIGHT 224
-
-#define ORIC_FRAMEBUFFER_SIZE (ORIC_SCREEN_WIDTH / 2)
-
-#define PATTR_50HZ  0x02
-#define PATTR_HIRES 0x04
-
-#define LATTR_ALT   0x01
-#define LATTR_DSIZE 0x02
-#define LATTR_BLINK 0x04
-
-//#define RAM_SIZE 0xC000
-
-typedef struct
-{
-    //uint8_t ram[RAM_SIZE];
-    int blink_counter;
+typedef struct {
+    int     blink_counter;
     uint8_t pattr;
     uint8_t pattrSave;
-    bool enMonitor;
+    bool    enMonitor;
     uint8_t fb[ORIC_FRAMEBUFFER_SIZE];
 } Ula;
 
-
-extern volatile uint8_t ula_kbdScancode;
 extern volatile uint8_t ula_nesValue;
 extern volatile uint8_t ula_nesSt;
 
-void ula_init(Ula* u);
-void ula_reset(Ula* u);
-void ula_monitor(Ula* u,bool _enMonitor);
+typedef enum {
+    ULA_PAL_RGB   = 0,
+    ULA_PAL_GREEN = 1,
+    ULA_PAL_AMBER = 2,
+    ULA_PAL_MONO  = 3
+} UlaPalette;
 
-//void ula_scanline(Ula* u, uint16_t y, uint16_t* out);
-void ula_scanline(Ula* u, uint16_t y, uint8_t* out);
-void ula_endframe(Ula* u);
+void    ula_init(Ula *u);
+void    ula_reset(Ula *u);
+void    ula_monitor(Ula *u, bool enable);
+void    ula_set_palette(UlaPalette pal);
+UlaPalette ula_get_palette(void);
 
-#endif
+/* Rendu d'une scanline Oric (240 pixels compactes en 120 octets 4-bit)
+ * Partage entre la sortie VGA temps reel et l'export BMP. */
+void    ula_render_oric_line(uint8_t       *pattr_io,
+                             uint16_t       y,
+                             const uint8_t *oric_ram,
+                             const uint8_t *text_override,
+                             const uint8_t *charset_override,
+                             bool           blink_hide,
+                             uint8_t        fb_out[ORIC_FRAMEBUFFER_SIZE]);
+
+void    ula_scanline(Ula *u, uint16_t y, uint8_t *vga_out);
+void    ula_endframe(Ula *u);
+
+#endif /* ORIC_ULA_H */

@@ -1,183 +1,130 @@
 /*
- * Troy's HBC-56 Emulator
- * Copyright (c) 2021 Troy Schrapel
- * Adapted for ORIC ATMOS
- * F4GOH 2026
+ * Pilote Audio PWM + AY-3-8910 (emu2149)
  */
 
 #include "audio.h"
 #include "emu2149.h"
 
-#include "pico/stdlib.h"
+#include "hardware/gpio.h"
 #include "hardware/pwm.h"
 
-#include <stdlib.h>
 #include <string.h>
 
-#define PWM_WRAP 1024
+#define PWM_WRAP 1024U
 
-static PSG* psg0 = NULL;
+static PSG     *s_psg0       = NULL;
+static uint     s_audioSlice = 0;
+static uint     s_audioChan  = 0;
+static uint8_t  s_psg0Reg    = 0;
+static int32_t  s_lp         = 512;
+static bool     s_mute       = false;
+static uint8_t  s_volPercent = 100u;
+static bool     s_dcFilter   = true;
 
-static uint audioSlice = 0;
-static uint audioChannel;
-static uint8_t psg0Reg = 0;
-static int32_t lp = 512;   // état filtre
-static uint32_t music_pos = 0;
-
-/*
- * create a PSG 'object'
- */
-static PSG* createPSG(int psgClock, int sampleRate)
+void audioSetMute(bool mute)
 {
-  PSG* psg = PSG_new(psgClock, sampleRate);
-  PSG_setVolumeMode(psg, EMU2149_VOL_AY_3_8910);  // AY-3-8910 mode
-  PSG_reset(psg);
-  return psg;
+    s_mute = mute;
 }
 
-/*
- * initialize the audio
- */
+void audioSetVolume(uint8_t percent)
+{
+    if (percent > 100u) percent = 100u;
+    s_volPercent = percent;
+}
+
+void audioSetDcFilter(bool enable)
+{
+    s_dcFilter = enable;
+}
+
 void audioInit(int psgClock, int sampleRate)
 {
-  psg0 = createPSG(psgClock, sampleRate);
- 
-gpio_set_function(AUDIO_PIN, GPIO_FUNC_PWM);
+    s_psg0 = PSG_new((uint32_t)psgClock, (uint32_t)sampleRate);
+    PSG_setVolumeMode(s_psg0, EMU2149_VOL_AY_3_8910);
+    PSG_reset(s_psg0);
 
-audioSlice = pwm_gpio_to_slice_num(AUDIO_PIN);
-audioChannel = pwm_gpio_to_channel(AUDIO_PIN);
+    gpio_set_function(PIN_AUDIO_PWM, GPIO_FUNC_PWM);
+    s_audioSlice = pwm_gpio_to_slice_num(PIN_AUDIO_PWM);
+    s_audioChan  = pwm_gpio_to_channel(PIN_AUDIO_PWM);
 
-pwm_set_clkdiv_int_frac(audioSlice, 1, 0);
-pwm_set_wrap(audioSlice, PWM_WRAP);
-pwm_set_chan_level(audioSlice, audioChannel, 0);
-pwm_set_enabled(audioSlice, true);
-    
-
-  /*
-    gpio_set_function(AUDIO_PIN, GPIO_FUNC_PWM);
-    audioSlice = pwm_gpio_to_slice_num(AUDIO_PIN);
-    pwm_set_clkdiv_int_frac(audioSlice, 1, 0);
-    pwm_set_wrap(audioSlice, PWM_WRAP);
-    pwm_set_chan_level(audioSlice, PWM_CHAN_A, 0);
-    pwm_set_enabled(audioSlice, true);
-*/
-  /*
-   //le bon,  
-  gpio_set_function(AUDIO_PIN, GPIO_FUNC_PWM);
-  gpio_set_function(AUDIO_PIN + 1, GPIO_FUNC_PWM);
-
-  audioSlice = pwm_gpio_to_slice_num(AUDIO_PIN);
-
-  // set up the PWM
-  pwm_set_clkdiv_int_frac(audioSlice, 1, 0);
-  pwm_set_wrap(audioSlice, PWM_WRAP);
-  pwm_set_both_levels(audioSlice, 0, 0);
-  pwm_set_enabled(audioSlice, true);
- */
-  /*
-   pwm_set_enabled(audioSlice, false);
-    pwm_set_clkdiv(audioSlice, 1.0f);
-    pwm_set_wrap(audioSlice, 1023);
-    pwm_set_both_levels(audioSlice, 0, 0);
-    pwm_set_enabled(audioSlice, true);
-    */
+    pwm_set_clkdiv_int_frac(s_audioSlice, 1, 0);
+    pwm_set_wrap(s_audioSlice, PWM_WRAP);
+    pwm_set_chan_level(s_audioSlice, s_audioChan, 0);
+    pwm_set_enabled(s_audioSlice, true);
 }
 
-/*
- * update the audio
- *  - called at a frequency matching the sample rate
- */
-void audioUpdate()
+void audioReset(void)
 {
-  // generate audio data
-  int16_t sample = PSG_calc(psg0);
-  
-
-  // convert signed audio -> PWM (12-bit RP2040)
-    uint16_t pwm = (uint16_t)((sample >> 4) + 512);
-    
-    
-    // clamp input
-    if (pwm < 0) pwm = 0;
-    if (pwm > 1023) pwm = 1023;
-
-    // =========================
-    // SIMPLE SOFTWARE FILTER
-    // =========================
-    
-    lp = lp + ((ALPHA * (pwm - lp)) >> 8);  // alpha = 20
-
-    pwm = lp;
-
-    if (pwm < 0) pwm = 0;
-    if (pwm > 1023) pwm = 1023;
-      
-    
-    // MONO STRICT → même valeur sur A et B
-    //pwm_set_both_levels(audioSlice, pwm, pwm);
-    //une voie
-    pwm_set_chan_level(audioSlice, audioChannel, pwm);
-    
-    /*
-    // 2) 50 Hz music update
-    static uint32_t div = 0;
-    static uint32_t DIVIDER = SAMPLE_FREQUENCY / 50;
-
-    if (++div >= DIVIDER)
-    {
-        div = 0;
-
-        // write full PSG frame (16 registers)
-        for (uint8_t reg = 0; reg < 16; reg++)
-        {
-            uint8_t val = music[music_pos++];
-
-            audioWritePsg0(0, reg);  // latch register
-            audioWritePsg0(1, val);  // write value
-        }
-
-        if (music_pos >= LENGTH)
-            music_pos = 0;
+    if (s_psg0) {
+        PSG_reset(s_psg0);
     }
-    */
+    s_psg0Reg = 0;
+    s_lp = 512;
 }
 
-/*
- * read the current register value from psg0
- */
-uint8_t audioReadPsg0()
+void __not_in_flash_func(audioUpdate)(void)
 {
-  return PSG_readReg(psg0, psg0Reg);
+    if (!s_psg0) {
+        return;
+    }
+
+    int16_t sample = PSG_calc(s_psg0);
+    if (s_mute || s_volPercent == 0u) {
+        pwm_set_chan_level(s_audioSlice, s_audioChan, 512u);
+        return;
+    }
+    int32_t scaled = ((int32_t)sample * (int32_t)s_volPercent) / 100;
+    int32_t pwm = (scaled >> 4) + 512;
+
+    if (pwm < 0)    pwm = 0;
+    if (pwm > 1023) pwm = 1023;
+
+    /* Filtre passe-bas IIR simple */
+    if (s_dcFilter) {
+        s_lp += (AUDIO_FILTER_ALPHA * (pwm - s_lp)) >> 8;
+    } else {
+        s_lp = pwm;
+    }
+
+    int32_t out = s_lp;
+    if (out < 0)    out = 0;
+    if (out > 1023) out = 1023;
+
+    pwm_set_chan_level(s_audioSlice, s_audioChan, (uint16_t)out);
 }
 
-
-/*
- * write to psg0
- *  - lsb of addr determines BC1 signal
- */
-void audioWritePsg0(uint16_t addr, uint8_t val)
+uint8_t __not_in_flash_func(audioReadPsg0)(void)
 {
-  if ((addr & 0x01) == 0)
-  {
-    psg0Reg = val;
-  }
-  else
-  {
-    PSG_writeReg(psg0, psg0Reg, val);
-  }
+    return s_psg0 ? PSG_readReg(s_psg0, s_psg0Reg) : 0;
 }
 
-uint8_t audioSize(){
-    return sizeof(savePSG);
-}
-
-
-uint8_t* audioSave(void)
+void __not_in_flash_func(audioWritePsg0)(uint16_t addr, uint8_t val)
 {
-    return (uint8_t*)psg0;
+    if (!s_psg0) {
+        return;
+    }
+    if ((addr & 0x01u) == 0u) {
+        s_psg0Reg = val;
+    } else {
+        PSG_writeReg(s_psg0, s_psg0Reg, val);
+    }
 }
 
-void audioLoad(const uint8_t* buffer)
+uint8_t audioSize(void)
 {
-   memcpy(psg0, buffer, sizeof(savePSG)); 
+    return (uint8_t)sizeof(savePSG);
+}
+
+void audioSaveState(uint8_t *dst)
+{
+    if (s_psg0 && dst) {
+        memcpy(dst, s_psg0, sizeof(savePSG));
+    }
+}
+
+void audioLoadState(const uint8_t *src)
+{
+    if (s_psg0 && src) {
+        memcpy(s_psg0, src, sizeof(savePSG));
+    }
 }

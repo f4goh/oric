@@ -1,11 +1,18 @@
-#ifndef VIDEO_H
-#define VIDEO_H
+/*
+ * Interface video VGA + ULA
+ */
 
-void videoInit(void);
-void monitorEnable(bool monEn);
-void videoSetMode(uint8_t mode);
-uint8_t getpattr();
+#ifndef ORIC_VIDEO_H
+#define ORIC_VIDEO_H
 
+#include <stdbool.h>
+#include <stdint.h>
 
+void    videoInit(void);
+void    monitorEnable(bool enable);
+void    videoSetMode(uint8_t hires);
+uint8_t videoGetPattr(void);
+void    videoSetPalette(uint8_t pal);
+uint8_t videoGetPalette(void);
 
-#endif
+#endif /* ORIC_VIDEO_H */

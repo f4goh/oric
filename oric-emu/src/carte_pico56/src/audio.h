@@ -1,34 +1,27 @@
 /*
- * Project: pico-56 - audio
- *
- * Copyright (c) 2023 Troy Schrapel
- *
- * This code is licensed under the MIT license
- *
- * https://github.com/visrealm/pico-56
- *
+ * Pilote Audio PWM + AY-3-8910 (emu2149)
  */
 
-#pragma once
+#ifndef ORIC_AUDIO_H
+#define ORIC_AUDIO_H
 
-#include <inttypes.h>
-//#include "music.h"
+#include <stdbool.h>
+#include <stdint.h>
+#include "config.h"
 
-#define AY38910_CLOCK 1000000
-#define SAMPLE_FREQUENCY 31480
+void     audioInit(int psgClock, int sampleRate);
+void     audioReset(void);
+void     audioUpdate(void);
 
-#define AUDIO_PIN 20
-#define ALPHA 60  //pour le filtre numérique audio
+void     audioSetMute(bool mute);
+void     audioSetVolume(uint8_t percent);
+void     audioSetDcFilter(bool enable);
 
+uint8_t  audioReadPsg0(void);
+void     audioWritePsg0(uint16_t addr, uint8_t val);
 
-void audioInit(int psgClock, int sampleRate);
+uint8_t  audioSize(void);
+void     audioSaveState(uint8_t *dst);
+void     audioLoadState(const uint8_t *src);
 
-void audioUpdate();
-
-uint8_t audioReadPsg0();
-
-void audioWritePsg0(uint16_t addr, uint8_t val);
-
-uint8_t audioSize();
-uint8_t* audioSave(void);
-void audioLoad(const uint8_t* buffer);
+#endif /* ORIC_AUDIO_H */

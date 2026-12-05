@@ -241,6 +241,10 @@ VR_EMU_6502_DLLEXPORT uint8_t vrEmu6502GetCurrentOpcode(VrEmu6502* vr6502);
  */
 VR_EMU_6502_DLLEXPORT uint16_t vrEmu6502GetCurrentOpcodeAddr(VrEmu6502* vr6502);
 
+/* Explicit snapshot save/restore (copies only POD CPU state, never pointers) */
+VR_EMU_6502_DLLEXPORT void vrEmu6502SaveState(const VrEmu6502* vr6502, void* dst);
+VR_EMU_6502_DLLEXPORT void vrEmu6502LoadState(VrEmu6502* vr6502, const void* src);
+
 /* ------------------------------------------------------------------
  *
  * return the next opcode

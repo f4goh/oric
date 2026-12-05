@@ -130,7 +130,7 @@
     /* output of channels */
     int16_t ch_out[3];
     /* Volume Table */
-    uint32_t *voltbl;
+    const uint32_t *voltbl;
   } PSG;
 
   const uint8_t* PSG_save(PSG* psg);

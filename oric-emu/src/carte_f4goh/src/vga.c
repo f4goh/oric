@@ -1,371 +1,272 @@
 /*
- * Troy's HBC-56 Emulator
- * Copyright (c) 2021 Troy Schrapel
- * Adapted for ORIC ATMOS FOR ONE GAME PAD
- * F4GOH 2026
+ * Pilote VGA PIO0 + DMA (Core 1)
+ * Buffers statiques alignes (aucun malloc).
  */
 
 #include "vga.h"
+#include "config.h"
 #include "vga.pio.h"
 #include "pio_utils.h"
-
 #include "divider.h"
-#include "pico/multicore.h"
 
-#include "hardware/dma.h"
-#include "hardware/pio.h"
 #include "hardware/clocks.h"
+#include "hardware/dma.h"
+#include "hardware/irq.h"
+#include "hardware/pio.h"
+#include "pico/multicore.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include <stdlib.h>
 
-#define SYNC_PINS_START 0        // first sync pin gpio number
-#define SYNC_PINS_COUNT 2        // number of sync pins (h and v)
+#define VGA_PIO              pio0_hw
+#define SYNC_SM              0U
+#define RGB_SM               1U
 
-#define RGB_PINS_START  2        // first rgb pin gpio number
-#define RGB_PINS_COUNT 3        // number of rgb pins
+#define END_OF_SCANLINE_MSG  0x40000000u
+#define END_OF_FRAME_MSG     0x80000000u
 
-#define VGA_PIO         pio0_hw  // which pio are we using for vga?
-#define SYNC_SM         0        // vga sync state machine index
-#define RGB_SM          1        // vga rgb state machine index
+static uint32_t __aligned(4) s_syncDataActive[4];
+static uint32_t __aligned(4) s_syncDataPorch[4];
+static uint32_t __aligned(4) s_syncDataSync[4];
 
+/* Buffers 8 bits statiques (320 octets chacun en 640x480/2) */
+static uint8_t __aligned(4) s_rgbBufferEven[VGA_MAX_VIRTUAL_WIDTH];
+static uint8_t __aligned(4) s_rgbBufferOdd[VGA_MAX_VIRTUAL_WIDTH];
 
-#define END_OF_SCANLINE_MSG 0x40000000
-#define END_OF_FRAME_MSG 0x80000000
+static int           s_syncDmaChan = 0;
+static int           s_rgbDmaChan  = 0;
+static VgaInitParams s_vgaParams;
 
- /*
-  * sync pio dma data buffers
-  */
-uint32_t __aligned(4) syncDataActive[4];  // active display area
-uint32_t __aligned(4) syncDataPorch[4];   // vertical porch
-uint32_t __aligned(4) syncDataSync[4];    // vertical sync
-
-//uint16_t* rgbDataBufferEven = NULL;
-//uint16_t* rgbDataBufferOdd = NULL;
-
-uint8_t* rgbDataBufferEven = NULL;
-uint8_t* rgbDataBufferOdd = NULL;
-
-/*
- * file scope
- */
-static int syncDmaChan = 0;
-static int rgbDmaChan = 0;
-static VgaInitParams vgaParams;
-
-uint32_t vgaMinimumPioClockKHz(VgaParams* params)
+uint32_t vgaMinimumPioClockKHz(const VgaParams *params)
 {
-  if (params)
-  {
-    // we need a minimum of two clock cycles for each pixel
-    // if you're pixel doubling, you can go slower by a multiple
-    // of your doubling factor
-
+    if (!params) {
+        return 0;
+    }
     return params->pixelClockKHz * vga_rgb_LOOP_TICKS / params->hPixelScale;
-  }
-  return 0;
 }
 
-
-/*
- * build the sync data buffers
- */
-static bool buildSyncData()
+static bool buildSyncData(void)
 {
-  uint32_t sysClockKHz = clock_get_hz(clk_sys) / 1000;
-  uint32_t minClockKHz = vgaMinimumPioClockKHz(&vgaParams.params);
-  if (minClockKHz < 50000) minClockKHz *= 2;
+    uint32_t sysClockKHz = clock_get_hz(clk_sys) / 1000u;
+    uint32_t minClockKHz = vgaMinimumPioClockKHz(&s_vgaParams.params);
+    if (minClockKHz < 50000u) {
+        minClockKHz *= 2u;
+    }
 
-  if (sysClockKHz < minClockKHz)
-  {
-    printf("Error: System clock is %d KHz. Minimum required is %d KHz\n", sysClockKHz, minClockKHz);
-    return false;
-  }
+    if (sysClockKHz < minClockKHz) {
+        return false;
+    }
 
-  //if (!rgbDataBufferEven) rgbDataBufferEven = malloc(vgaParams.params.hVirtualPixels * sizeof(uint8_t));
-  //if (!rgbDataBufferOdd) rgbDataBufferOdd = malloc(vgaParams.params.hVirtualPixels * sizeof(uint8_t));
+    s_vgaParams.params.pioDivider = roundf((float)sysClockKHz / (float)minClockKHz);
+    s_vgaParams.params.pioFreqKHz = (float)sysClockKHz / s_vgaParams.params.pioDivider;
+    s_vgaParams.params.pioClocksPerPixel =
+        s_vgaParams.params.pioFreqKHz / (float)s_vgaParams.params.pixelClockKHz;
+    s_vgaParams.params.pioClocksPerScaledPixel =
+        s_vgaParams.params.pioFreqKHz * (float)s_vgaParams.params.hPixelScale /
+        (float)s_vgaParams.params.pixelClockKHz;
 
-  if (!rgbDataBufferEven) rgbDataBufferEven = malloc(vgaParams.params.hVirtualPixels * sizeof(uint16_t));
-  if (!rgbDataBufferOdd) rgbDataBufferOdd = malloc(vgaParams.params.hVirtualPixels * sizeof(uint16_t));
-  
-  vgaParams.params.pioDivider = round(sysClockKHz / (float)minClockKHz);
-  vgaParams.params.pioFreqKHz = sysClockKHz / vgaParams.params.pioDivider;
+    const uint32_t activeTicks = (uint32_t)roundf(s_vgaParams.params.pioClocksPerPixel *
+        (float)s_vgaParams.params.hSyncParams.displayPixels) - vga_sync_SETUP_OVERHEAD;
+    const uint32_t fPorchTicks = (uint32_t)roundf(s_vgaParams.params.pioClocksPerPixel *
+        (float)s_vgaParams.params.hSyncParams.frontPorchPixels) - vga_sync_SETUP_OVERHEAD;
+    const uint32_t syncTicks   = (uint32_t)roundf(s_vgaParams.params.pioClocksPerPixel *
+        (float)s_vgaParams.params.hSyncParams.syncPixels) - vga_sync_SETUP_OVERHEAD;
+    const uint32_t bPorchTicks = (uint32_t)roundf(s_vgaParams.params.pioClocksPerPixel *
+        (float)s_vgaParams.params.hSyncParams.backPorchPixels) - vga_sync_SETUP_OVERHEAD;
 
-  vgaParams.params.pioClocksPerPixel = vgaParams.params.pioFreqKHz / (float)vgaParams.params.pixelClockKHz;
-  vgaParams.params.pioClocksPerScaledPixel = vgaParams.params.pioFreqKHz * vgaParams.params.hPixelScale / (float)vgaParams.params.pixelClockKHz;
+    const uint32_t hSyncOff = (s_vgaParams.params.hSyncParams.syncHigh ? 0u : 1u) << vga_sync_WORD_HSYNC_OFFSET;
+    const uint32_t hSyncOn  = (s_vgaParams.params.hSyncParams.syncHigh ? 1u : 0u) << vga_sync_WORD_HSYNC_OFFSET;
+    const uint32_t vSyncOff = (s_vgaParams.params.vSyncParams.syncHigh ? 0u : 1u) << vga_sync_WORD_VSYNC_OFFSET;
+    const uint32_t vSyncOn  = (s_vgaParams.params.vSyncParams.syncHigh ? 1u : 0u) << vga_sync_WORD_VSYNC_OFFSET;
 
-  const uint32_t activeTicks = round(vgaParams.params.pioClocksPerPixel * (float)vgaParams.params.hSyncParams.displayPixels) - vga_sync_SETUP_OVERHEAD;
-  const uint32_t fPorchTicks = round(vgaParams.params.pioClocksPerPixel * (float)vgaParams.params.hSyncParams.frontPorchPixels) - vga_sync_SETUP_OVERHEAD;
-  const uint32_t syncTicks = round(vgaParams.params.pioClocksPerPixel * (float)vgaParams.params.hSyncParams.syncPixels) - vga_sync_SETUP_OVERHEAD;
-  const uint32_t bPorchTicks = round(vgaParams.params.pioClocksPerPixel * (float)vgaParams.params.hSyncParams.backPorchPixels) - vga_sync_SETUP_OVERHEAD;
+    const uint32_t instIrq = (uint32_t)pio_encode_irq_set(false, vga_rgb_RGB_IRQ) << vga_sync_WORD_EXEC_OFFSET;
+    const uint32_t instNop = (uint32_t)pio_encode_nop() << vga_sync_WORD_EXEC_OFFSET;
 
-  uint32_t rgbCyclesPerPixel = round(vgaParams.params.pioClocksPerScaledPixel);
+    s_syncDataActive[0] = instIrq | vSyncOff | hSyncOff | activeTicks;
+    s_syncDataActive[1] = instNop | vSyncOff | hSyncOff | fPorchTicks;
+    s_syncDataActive[2] = instNop | vSyncOff | hSyncOn  | syncTicks;
+    s_syncDataActive[3] = instNop | vSyncOff | hSyncOff | bPorchTicks;
 
+    s_syncDataPorch[0]  = instNop | vSyncOff | hSyncOff | activeTicks;
+    s_syncDataPorch[1]  = instNop | vSyncOff | hSyncOff | fPorchTicks;
+    s_syncDataPorch[2]  = instNop | vSyncOff | hSyncOn  | syncTicks;
+    s_syncDataPorch[3]  = instNop | vSyncOff | hSyncOff | bPorchTicks;
 
-  // compute sync bits
-  const uint32_t hSyncOff = (vgaParams.params.hSyncParams.syncHigh ? 0 : 1) << vga_sync_WORD_HSYNC_OFFSET;
-  const uint32_t hSyncOn = (vgaParams.params.hSyncParams.syncHigh ? 1 : 0) << vga_sync_WORD_HSYNC_OFFSET;
-  const uint32_t vSyncOff = (vgaParams.params.vSyncParams.syncHigh ? 0 : 1) << vga_sync_WORD_VSYNC_OFFSET;
-  const uint32_t vSyncOn = (vgaParams.params.vSyncParams.syncHigh ? 1 : 0) << vga_sync_WORD_VSYNC_OFFSET;
+    s_syncDataSync[0]   = instNop | vSyncOn  | hSyncOff | activeTicks;
+    s_syncDataSync[1]   = instNop | vSyncOn  | hSyncOff | fPorchTicks;
+    s_syncDataSync[2]   = instNop | vSyncOn  | hSyncOn  | syncTicks;
+    s_syncDataSync[3]   = instNop | vSyncOn  | hSyncOff | bPorchTicks;
 
-  // compute exec instructions
-  const uint32_t instIrq = pio_encode_irq_set(false, vga_rgb_RGB_IRQ) << vga_sync_WORD_EXEC_OFFSET;
-  const uint32_t instNop = pio_encode_nop() << vga_sync_WORD_EXEC_OFFSET;
-
-  // sync data for an active display scanline
-  const int SYNC_LINE_ACTIVE = 0;
-  const int SYNC_LINE_FPORCH = 1;
-  const int SYNC_LINE_HSYNC = 2;
-  const int SYNC_LINE_BPORCH = 3;
-
-  syncDataActive[SYNC_LINE_ACTIVE] = instIrq | vSyncOff | hSyncOff | activeTicks;
-  syncDataActive[SYNC_LINE_FPORCH] = instNop | vSyncOff | hSyncOff | fPorchTicks;
-  syncDataActive[SYNC_LINE_HSYNC] = instNop | vSyncOff | hSyncOn | syncTicks;
-  syncDataActive[SYNC_LINE_BPORCH] = instNop | vSyncOff | hSyncOff | bPorchTicks;
-
-  // sync data for a front or back porch scanline
-  syncDataPorch[SYNC_LINE_ACTIVE] = instNop | vSyncOff | hSyncOff | activeTicks;
-  syncDataPorch[SYNC_LINE_FPORCH] = instNop | vSyncOff | hSyncOff | fPorchTicks;
-  syncDataPorch[SYNC_LINE_HSYNC] = instNop | vSyncOff | hSyncOn | syncTicks;
-  syncDataPorch[SYNC_LINE_BPORCH] = instNop | vSyncOff | hSyncOff | bPorchTicks;
-
-  // sync data for a vsync scanline
-  syncDataSync[SYNC_LINE_ACTIVE] = instNop | vSyncOn | hSyncOff | activeTicks;
-  syncDataSync[SYNC_LINE_FPORCH] = instNop | vSyncOn | hSyncOff | fPorchTicks;
-  syncDataSync[SYNC_LINE_HSYNC] = instNop | vSyncOn | hSyncOn | syncTicks;
-  syncDataSync[SYNC_LINE_BPORCH] = instNop | vSyncOn | hSyncOff | bPorchTicks;
-
-  return true;
+    return true;
 }
 
-
-/*
- * initialise the vga sync pio
- */
-static void vgaInitSync()
+static void vgaInitSync(void)
 {
-  buildSyncData();
+    buildSyncData();
 
-  // initalize sync pins for pio
-  for (uint i = 0; i < SYNC_PINS_COUNT; ++i)
-  {
-    pio_gpio_init(VGA_PIO, SYNC_PINS_START + i);
-  }
+    for (uint i = 0; i < 2; i++) {
+        pio_gpio_init(VGA_PIO, PIN_VGA_SYNC_BASE + i);
+    }
 
-  // add sync pio program
-  uint syncProgOffset = pio_add_program(VGA_PIO, &vga_sync_program);
-  pio_sm_set_consecutive_pindirs(VGA_PIO, SYNC_SM, SYNC_PINS_START, SYNC_PINS_COUNT, true);
+    uint syncProgOffset = pio_add_program(VGA_PIO, &vga_sync_program);
+    pio_sm_set_consecutive_pindirs(VGA_PIO, SYNC_SM, PIN_VGA_SYNC_BASE, 2, true);
 
-  // configure sync pio
-  pio_sm_config syncConfig = vga_sync_program_get_default_config(syncProgOffset);
-  sm_config_set_out_pins(&syncConfig, SYNC_PINS_START, 2);
-  sm_config_set_clkdiv(&syncConfig, vgaParams.params.pioDivider);
-  sm_config_set_out_shift(&syncConfig, true, true, 32); // R shift, autopull @ 32 bits
-  sm_config_set_fifo_join(&syncConfig, PIO_FIFO_JOIN_TX); // Join FIFOs together to get an 8 entry TX FIFO
-  pio_sm_init(VGA_PIO, SYNC_SM, syncProgOffset, &syncConfig);
+    pio_sm_config syncConfig = vga_sync_program_get_default_config(syncProgOffset);
+    sm_config_set_out_pins(&syncConfig, PIN_VGA_SYNC_BASE, 2);
+    sm_config_set_clkdiv(&syncConfig, s_vgaParams.params.pioDivider);
+    sm_config_set_out_shift(&syncConfig, true, true, 32);
+    sm_config_set_fifo_join(&syncConfig, PIO_FIFO_JOIN_TX);
+    pio_sm_init(VGA_PIO, SYNC_SM, syncProgOffset, &syncConfig);
 
-  // initialise sync dma
-  syncDmaChan = dma_claim_unused_channel(true);
-  dma_channel_config syncDmaChanConfig = dma_channel_get_default_config(syncDmaChan);
-  channel_config_set_transfer_data_size(&syncDmaChanConfig, DMA_SIZE_32);           // transfer 32 bits at a time
-  channel_config_set_read_increment(&syncDmaChanConfig, true);                       // increment read
-  channel_config_set_write_increment(&syncDmaChanConfig, false);                     // don't increment write 
-  channel_config_set_dreq(&syncDmaChanConfig, pio_get_dreq(VGA_PIO, SYNC_SM, true)); // transfer when there's space in fifo
+    s_syncDmaChan = dma_claim_unused_channel(true);
+    dma_channel_config cfg = dma_channel_get_default_config((uint)s_syncDmaChan);
+    channel_config_set_transfer_data_size(&cfg, DMA_SIZE_32);
+    channel_config_set_read_increment(&cfg, true);
+    channel_config_set_write_increment(&cfg, false);
+    channel_config_set_dreq(&cfg, pio_get_dreq(VGA_PIO, SYNC_SM, true));
 
-  // setup the dma channel and set it going
-  dma_channel_configure(syncDmaChan, &syncDmaChanConfig, &VGA_PIO->txf[SYNC_SM], syncDataSync, 4, false);
-  dma_channel_set_irq0_enabled(syncDmaChan, true);
+    dma_channel_configure((uint)s_syncDmaChan, &cfg, &VGA_PIO->txf[SYNC_SM], s_syncDataSync, 4, false);
+    dma_channel_set_irq0_enabled((uint)s_syncDmaChan, true);
 }
 
-
-/*
- * initialise the vga sync pio
- */
-static void vgaInitRgb()
+static void vgaInitRgb(void)
 {
-  const uint32_t rgbCyclesPerPixel = round(vgaParams.params.pioClocksPerScaledPixel);
+    const uint32_t rgbCyclesPerPixel = (uint32_t)roundf(s_vgaParams.params.pioClocksPerScaledPixel);
 
-  // copy the rgb program and set the appropriate pixel delay
-  uint16_t rgbProgramInstr[vga_rgb_program.length];
-  memcpy(rgbProgramInstr, vga_rgb_program.instructions, sizeof(rgbProgramInstr));
-  rgbProgramInstr[vga_rgb_DELAY_INSTR] |= pio_encode_delay(rgbCyclesPerPixel - vga_rgb_LOOP_TICKS);
+    uint16_t rgbInstr[vga_rgb_program.length];
+    memcpy(rgbInstr, vga_rgb_program.instructions, sizeof(rgbInstr));
+    rgbInstr[vga_rgb_DELAY_INSTR] |= pio_encode_delay(rgbCyclesPerPixel - vga_rgb_LOOP_TICKS);
 
-  pio_program_t rgbProgram = {
-    .instructions = rgbProgramInstr,
-    .length = vga_rgb_program.length,
-    .origin = vga_rgb_program.origin
-  };
+    pio_program_t rgbProgram = {
+        .instructions = rgbInstr,
+        .length       = vga_rgb_program.length,
+        .origin       = vga_rgb_program.origin,
+    };
 
-  // initalize sync pins for pio
-  for (uint i = 0; i < RGB_PINS_COUNT; ++i)
-  {
-    pio_gpio_init(VGA_PIO, RGB_PINS_START + i);
-  }
+    for (uint i = 0; i < 3; i++) {
+        pio_gpio_init(VGA_PIO, PIN_VGA_RGB_BASE + i);
+    }
 
-  // add rgb pio program
-  pio_sm_set_consecutive_pindirs(VGA_PIO, RGB_SM, RGB_PINS_START, RGB_PINS_COUNT, true);
-  pio_set_y(VGA_PIO, RGB_SM, vgaParams.params.hVirtualPixels - 1);
+    pio_sm_set_consecutive_pindirs(VGA_PIO, RGB_SM, PIN_VGA_RGB_BASE, 3, true);
+    pio_set_y(VGA_PIO, RGB_SM, s_vgaParams.params.hVirtualPixels - 1u);
 
-  uint rgbProgOffset = pio_add_program(VGA_PIO, &rgbProgram);
-  pio_sm_config rgbConfig = vga_rgb_program_get_default_config(rgbProgOffset);
+    uint rgbProgOffset = pio_add_program(VGA_PIO, &rgbProgram);
+    pio_sm_config rgbConfig = vga_rgb_program_get_default_config(rgbProgOffset);
 
-  sm_config_set_out_pins(&rgbConfig, RGB_PINS_START, RGB_PINS_COUNT);
-  sm_config_set_clkdiv(&rgbConfig, vgaParams.params.pioDivider);
+    sm_config_set_out_pins(&rgbConfig, PIN_VGA_RGB_BASE, 3);
+    sm_config_set_clkdiv(&rgbConfig, s_vgaParams.params.pioDivider);
+    sm_config_set_fifo_join(&rgbConfig, PIO_FIFO_JOIN_TX);
+    sm_config_set_out_shift(&rgbConfig, true, true, 8);
+    pio_sm_init(VGA_PIO, RGB_SM, rgbProgOffset, &rgbConfig);
 
-  sm_config_set_fifo_join(&rgbConfig, PIO_FIFO_JOIN_TX);
+    s_rgbDmaChan = dma_claim_unused_channel(true);
+    dma_channel_config cfg = dma_channel_get_default_config((uint)s_rgbDmaChan);
+    channel_config_set_transfer_data_size(&cfg, DMA_SIZE_8);
+    channel_config_set_read_increment(&cfg, true);
+    channel_config_set_write_increment(&cfg, false);
+    channel_config_set_dreq(&cfg, pio_get_dreq(VGA_PIO, RGB_SM, true));
 
-  //sm_config_set_out_shift(&rgbConfig, true, true, 16); // R shift, autopull @ 16 bits
-  sm_config_set_out_shift(&rgbConfig, true, true, 8); // R shift, autopull @ 16 bits
-  pio_sm_init(VGA_PIO, RGB_SM, rgbProgOffset, &rgbConfig);
-
-  // initialise rgb dma
-  rgbDmaChan = dma_claim_unused_channel(true);
-  dma_channel_config rgbDmaChanConfig = dma_channel_get_default_config(rgbDmaChan);
-  //channel_config_set_transfer_data_size(&rgbDmaChanConfig, DMA_SIZE_16);  // transfer 16 bits at a time
-  channel_config_set_transfer_data_size(&rgbDmaChanConfig, DMA_SIZE_8);  // transfer 16 bits at a time
-  channel_config_set_read_increment(&rgbDmaChanConfig, true);             // increment read
-  channel_config_set_write_increment(&rgbDmaChanConfig, false);           // don;t increment write
-  channel_config_set_dreq(&rgbDmaChanConfig, pio_get_dreq(VGA_PIO, RGB_SM, true));
-
-  // setup the dma channel and set it going
-  dma_channel_configure(rgbDmaChan, &rgbDmaChanConfig, &VGA_PIO->txf[RGB_SM], rgbDataBufferEven, vgaParams.params.hVirtualPixels, false);
-  dma_channel_set_irq0_enabled(rgbDmaChan, true);
+    dma_channel_configure((uint)s_rgbDmaChan, &cfg, &VGA_PIO->txf[RGB_SM],
+                          s_rgbBufferEven, s_vgaParams.params.hVirtualPixels, false);
+    dma_channel_set_irq0_enabled((uint)s_rgbDmaChan, true);
 }
 
-/*
- * dma interrupt handler
- */
 static void __time_critical_func(dmaIrqHandler)(void)
 {
-  static int currentTimingLine = -1;
-  static int currentDisplayLine = -1;
+    static int currentTimingLine  = -1;
+    static int currentDisplayLine = -1;
 
-  if (dma_hw->ints0 & (1u << syncDmaChan))
-  {
-    dma_hw->ints0 = 1u << syncDmaChan;
+    if (dma_hw->ints0 & (1u << s_syncDmaChan)) {
+        dma_hw->ints0 = 1u << s_syncDmaChan;
 
-    if (++currentTimingLine >= vgaParams.params.vSyncParams.totalPixels)
-    {
-      currentTimingLine = 0;
-      currentDisplayLine = 0;
+        if (++currentTimingLine >= (int)s_vgaParams.params.vSyncParams.totalPixels) {
+            currentTimingLine  = 0;
+            currentDisplayLine = 0;
+        }
+
+        if (currentTimingLine < (int)s_vgaParams.params.vSyncParams.syncPixels) {
+            dma_channel_set_read_addr((uint)s_syncDmaChan, s_syncDataSync, true);
+        } else if (currentTimingLine < (int)(s_vgaParams.params.vSyncParams.syncPixels +
+                                             s_vgaParams.params.vSyncParams.backPorchPixels)) {
+            dma_channel_set_read_addr((uint)s_syncDmaChan, s_syncDataPorch, true);
+        } else if (currentTimingLine < (int)(s_vgaParams.params.vSyncParams.totalPixels -
+                                             s_vgaParams.params.vSyncParams.frontPorchPixels)) {
+            dma_channel_set_read_addr((uint)s_syncDmaChan, s_syncDataActive, true);
+        } else {
+            dma_channel_set_read_addr((uint)s_syncDmaChan, s_syncDataPorch, true);
+        }
+        multicore_fifo_push_timeout_us(END_OF_SCANLINE_MSG | (uint32_t)currentTimingLine, 0);
     }
 
-    if (currentTimingLine < vgaParams.params.vSyncParams.syncPixels)
-    {
-      dma_channel_set_read_addr(syncDmaChan, syncDataSync, true);
+    if (dma_hw->ints0 & (1u << s_rgbDmaChan)) {
+        dma_hw->ints0 = 1u << s_rgbDmaChan;
+
+        divmod_result_t pxLineVal = divmod_u32u32((uint32_t)currentDisplayLine++, s_vgaParams.params.vPixelScale);
+        uint32_t pxLine    = to_quotient_u32(pxLineVal);
+        uint32_t pxLineRpt = to_remainder_u32(pxLineVal);
+
+        dma_channel_set_read_addr((uint)s_rgbDmaChan,
+                                  (pxLine & 1u) ? s_rgbBufferOdd : s_rgbBufferEven, true);
+
+        if (pxLineRpt == 0u) {
+            uint32_t requestLine = pxLine + 1u;
+            if (requestLine >= s_vgaParams.params.vVirtualPixels) {
+                requestLine -= s_vgaParams.params.vVirtualPixels;
+            }
+            multicore_fifo_push_timeout_us(requestLine, 0);
+
+            if (requestLine == s_vgaParams.params.vVirtualPixels - 1u) {
+                multicore_fifo_push_timeout_us(END_OF_FRAME_MSG, 0);
+            }
+        }
     }
-    else if (currentTimingLine < (vgaParams.params.vSyncParams.syncPixels + vgaParams.params.vSyncParams.backPorchPixels))
-    {
-      dma_channel_set_read_addr(syncDmaChan, syncDataPorch, true);
-    }
-    else if (currentTimingLine < (vgaParams.params.vSyncParams.totalPixels - vgaParams.params.vSyncParams.frontPorchPixels))
-    {
-      dma_channel_set_read_addr(syncDmaChan, syncDataActive, true);
-    }
-    else
-    {
-      dma_channel_set_read_addr(syncDmaChan, syncDataPorch, true);
-    }
-    multicore_fifo_push_timeout_us(END_OF_SCANLINE_MSG | currentTimingLine, 0);
-  }
-
-
-  if (dma_hw->ints0 & (1u << rgbDmaChan))
-  {
-    dma_hw->ints0 = 1u << rgbDmaChan;
-
-    divmod_result_t pxLineVal = divmod_u32u32(currentDisplayLine++, vgaParams.params.vPixelScale);
-    uint32_t pxLine = to_quotient_u32(pxLineVal);
-    uint32_t pxLineRpt = to_remainder_u32(pxLineVal);
-
-    dma_channel_set_read_addr(rgbDmaChan, (pxLine & 1) ? rgbDataBufferOdd : rgbDataBufferEven, true);
-
-    // need a new line every X display lines
-    if ((pxLineRpt == 0))
-    {
-      uint32_t requestLine = pxLine + 1;
-      if (requestLine >= vgaParams.params.vVirtualPixels) requestLine -= vgaParams.params.vVirtualPixels;
-
-      multicore_fifo_push_timeout_us(requestLine, 0);
-
-      if (requestLine == vgaParams.params.vVirtualPixels - 1)
-      {
-        multicore_fifo_push_timeout_us(END_OF_FRAME_MSG, 0);
-      }
-    }
-  }
 }
 
-/*
- * initialise the pio dma
- */
-static void initDma()
+static void __time_critical_func(vgaLoop)(void)
 {
-  irq_set_exclusive_handler(DMA_IRQ_0, dmaIrqHandler);
-  irq_set_enabled(DMA_IRQ_0, true);
+    uint64_t frameNumber = 0;
+    while (1) {
+        uint32_t msg = multicore_fifo_pop_blocking();
 
-  dma_channel_start(syncDmaChan);
-  dma_channel_start(rgbDmaChan);
+        if (msg == END_OF_FRAME_MSG) {
+            if (s_vgaParams.endOfFrameFn) {
+                s_vgaParams.endOfFrameFn(frameNumber);
+            }
+            frameNumber++;
+        } else if (msg & END_OF_SCANLINE_MSG) {
+            if (s_vgaParams.endOfScanlineFn) {
+                s_vgaParams.endOfScanlineFn();
+            }
+        } else {
+            uint16_t line = (uint16_t)(msg & 0xFFFu);
+            uint8_t *dst  = (line & 1u) ? s_rgbBufferOdd : s_rgbBufferEven;
+            s_vgaParams.scanlineFn(line, &s_vgaParams.params, dst);
+        }
+    }
 }
 
-/*
- * main vga loop
- */
-static void vgaLoop()
-{
-  uint64_t frameNumber = 0;
-  while (1)
-  {
-    uint32_t message = multicore_fifo_pop_blocking();
-
-    if (message == END_OF_FRAME_MSG)
-    {
-      if (vgaParams.endOfFrameFn)
-      {
-        vgaParams.endOfFrameFn(frameNumber);
-      }
-      ++frameNumber;
-    }
-    else if ((message & END_OF_SCANLINE_MSG) != 0)
-    {
-      if (vgaParams.endOfScanlineFn)
-      {
-        vgaParams.endOfScanlineFn();
-      }
-    }
-    else if (message & 0x01)
-    {
-      vgaParams.scanlineFn(message & 0xfff, &vgaParams.params, rgbDataBufferOdd);
-    }
-    else
-    {
-      vgaParams.scanlineFn(message & 0xfff, &vgaParams.params, rgbDataBufferEven);
-    }
-  }
-}
-
-
-/*
- * initialise the vga
- */
 void vgaInit(VgaInitParams params)
 {
-  vgaParams = params;
+    s_vgaParams = params;
+    memset(s_rgbBufferEven, 0, sizeof(s_rgbBufferEven));
+    memset(s_rgbBufferOdd, 0, sizeof(s_rgbBufferOdd));
 
-  vgaInitSync();
-  vgaInitRgb();
+    vgaInitSync();
+    vgaInitRgb();
 
-  initDma();
+    irq_set_exclusive_handler(DMA_IRQ_0, dmaIrqHandler);
+    irq_set_enabled(DMA_IRQ_0, true);
+    dma_channel_start((uint)s_syncDmaChan);
+    dma_channel_start((uint)s_rgbDmaChan);
 
-  pio_sm_set_enabled(VGA_PIO, SYNC_SM, true);
-  pio_sm_set_enabled(VGA_PIO, RGB_SM, true);
+    pio_sm_set_enabled(VGA_PIO, SYNC_SM, true);
+    pio_sm_set_enabled(VGA_PIO, RGB_SM, true);
 
-  multicore_launch_core1(vgaLoop);
+    multicore_launch_core1(vgaLoop);
 }
 
-VgaInitParams vgaCurrentParams()
+VgaInitParams vgaCurrentParams(void)
 {
-  return vgaParams;
+    return s_vgaParams;
 }

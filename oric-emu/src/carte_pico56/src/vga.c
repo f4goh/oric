@@ -46,8 +46,10 @@ uint32_t __aligned(4) syncDataActive[4];  // active display area
 uint32_t __aligned(4) syncDataPorch[4];   // vertical porch
 uint32_t __aligned(4) syncDataSync[4];    // vertical sync
 
-uint16_t* rgbDataBufferEven = NULL;
-uint16_t* rgbDataBufferOdd = NULL;
+static uint16_t __aligned(4) s_rgbBufferEven[512];
+static uint16_t __aligned(4) s_rgbBufferOdd[512];
+uint16_t* rgbDataBufferEven = s_rgbBufferEven;
+uint16_t* rgbDataBufferOdd = s_rgbBufferOdd;
 
 /*
  * file scope
@@ -85,8 +87,8 @@ static bool buildSyncData()
     return false;
   }
 
-  if (!rgbDataBufferEven) rgbDataBufferEven = malloc(vgaParams.params.hVirtualPixels * sizeof(uint16_t));
-  if (!rgbDataBufferOdd) rgbDataBufferOdd = malloc(vgaParams.params.hVirtualPixels * sizeof(uint16_t));
+  memset(s_rgbBufferEven, 0, sizeof(s_rgbBufferEven));
+  memset(s_rgbBufferOdd, 0, sizeof(s_rgbBufferOdd));
 
   vgaParams.params.pioDivider = round(sysClockKHz / (float)minClockKHz);
   vgaParams.params.pioFreqKHz = sysClockKHz / vgaParams.params.pioDivider;
@@ -272,9 +274,9 @@ static void __time_critical_func(dmaIrqHandler)(void)
   {
     dma_hw->ints0 = 1u << rgbDmaChan;
 
-    divmod_result_t pxLineVal = divmod_u32u32(currentDisplayLine++, vgaParams.params.vPixelScale);
-    uint32_t pxLine = to_quotient_u32(pxLineVal);
-    uint32_t pxLineRpt = to_remainder_u32(pxLineVal);
+    uint32_t dline = (uint32_t)currentDisplayLine++;
+    uint32_t pxLine = (vgaParams.params.vPixelScale == 2u) ? (dline >> 1) : (dline / vgaParams.params.vPixelScale);
+    uint32_t pxLineRpt = (vgaParams.params.vPixelScale == 2u) ? (dline & 1u) : (dline % vgaParams.params.vPixelScale);
 
     dma_channel_set_read_addr(rgbDmaChan, (pxLine & 1) ? rgbDataBufferOdd : rgbDataBufferEven, true);
 
@@ -309,7 +311,7 @@ static void initDma()
 /*
  * main vga loop
  */
-static void vgaLoop()
+static void __time_critical_func(vgaLoop)(void)
 {
   uint64_t frameNumber = 0;
   while (1)

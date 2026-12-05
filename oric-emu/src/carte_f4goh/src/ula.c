@@ -1,234 +1,213 @@
-#include "ula.h"
-#include <string.h>
-#include "ps2-kbd.h"
-#include "nes-ctrl.h"
-
-// palette 8 couleurs Oric
 /*
- * Palette convertie en format 12-bit BGR
- * suivant la fonction colorFromRgb()
+ * Emulation ULA Oric Atmos
  */
 
-static const uint16_t pal[8] =
-{
-    0x000, // black
-    0x001, // red
-    0x002, // green
-    0x003, // yellow
-    0x004, // blue
-    0x005, // magenta
-    0x006, // cyan
-    0x007  // white
+#include "ula.h"
+#include "bus.h"
+#include "ps2_kbd.h"
+#include "nes_ctrl.h"
+#include "pico/stdlib.h"
+
+#include <string.h>
+
+extern const uint8_t charset[];
+
+/* Palette VGA 3 bits sur GPIO 2..4 (bit0=R, bit1=G, bit2=B) */
+static uint8_t s_vgaPal[8] = {
+    0x00u, /* noir */
+    0x01u, /* rouge */
+    0x02u, /* vert */
+    0x03u, /* jaune */
+    0x04u, /* bleu */
+    0x05u, /* magenta */
+    0x06u, /* cyan */
+    0x07u  /* blanc */
 };
+static UlaPalette s_curPal = ULA_PAL_RGB;
 
-extern uint8_t oricRom[];
-extern uint8_t charset[];
+void ula_set_palette(UlaPalette pal)
+{
+    s_curPal = (UlaPalette)((uint8_t)pal & 3u);
+    uint8_t mono = 0x07u;
+    if (s_curPal == ULA_PAL_RGB) {
+        for (uint8_t i = 0u; i < 8u; i++) {
+            s_vgaPal[i] = i;
+        }
+        return;
+    }
+    if (s_curPal == ULA_PAL_GREEN) mono = 0x02u;
+    else if (s_curPal == ULA_PAL_AMBER) mono = 0x03u;
+    s_vgaPal[0] = 0x00u;
+    for (uint8_t i = 1u; i < 8u; i++) {
+        s_vgaPal[i] = mono;
+    }
+}
 
+UlaPalette ula_get_palette(void)
+{
+    return s_curPal;
+}
 
-volatile uint8_t ula_kbdScancode = 0;
-volatile uint8_t ula_nesValue = 0xff;
-volatile uint8_t ula_nesSt = 0x0;
+volatile uint8_t ula_nesValue = 0xFFu;
+volatile uint8_t ula_nesSt    = 0x00u;
 
-// -------------------------
-
-void ula_init(Ula* u) {
-    //memset(u->ram, 0x00, RAM_SIZE);
+void ula_init(Ula *u)
+{
     ps2kbd_begin();
-    ps2kbd_write(0xed);
-    //sleep_ms(10);
-    ps2kbd_write(0x02);
-    // update nes state
-  nes_begin();
-  nes_read_start();
+    ps2kbd_write(0xEDu);
+    ps2kbd_write(0x02u);
+
+    nes_begin();
+    nes_read_start();
+    ula_reset(u);
 }
 
-// -------------------------
-void ula_reset(Ula* u)
+void ula_reset(Ula *u)
 {
-   
-    u->pattr=0;  //LORES
-    u->pattrSave = 0;
-    u->blink_counter=0;
-    u->enMonitor=0;
-
+    u->pattr         = 0;
+    u->pattrSave     = 0;
+    u->blink_counter = 0;
+    u->enMonitor     = false;
 }
 
-
-void ula_monitor(Ula* u, bool en)
+void ula_monitor(Ula *u, bool enable)
 {
-    if (en && !u->enMonitor)
-    {
+    if (enable && !u->enMonitor) {
         u->enMonitor = true;
-        /* Sauvegarde de l'état vidéo courant */
         u->pattrSave = u->pattr;
-        /* Forcer le mode texte */
-        u->pattr &= ~PATTR_HIRES;
-    }
-    else if (!en && u->enMonitor)
-    {
+        u->pattr    &= (uint8_t)~PATTR_HIRES;
+    } else if (!enable && u->enMonitor) {
         u->enMonitor = false;
-        /* Restauration de l'état vidéo */
-        u->pattr = u->pattrSave;
+        u->pattr     = u->pattrSave;
     }
 }
 
-
-
-
-// -------------------------
-// hires/text Oric timing
-// -------------------------
-//void ula_scanline(Ula* u, uint16_t y, uint16_t* out) {
-void ula_scanline(Ula* u, uint16_t y, uint8_t* out) {
-    //bool blink_state = u->blink_counter & 0x20;  //valeur pour 50hz
-    bool blink_state = u->blink_counter & 0x10;  //adaptation pour 60hz
-
-
-    //uint8_t pattr = u->pattr;
-    uint8_t pattr = u->enMonitor ? 0 : u->pattr;
-        
-
-    uint8_t lattr = 0;
-    uint8_t fgcol = 7;
-    uint8_t bgcol = 0;
-
-    uint8_t* p= u->fb;
-
-    if (y>=ORIC_SCREEN_HEIGHT){
-         for (int i=0;i<320;i++) out[i] = 0;
-         return;
-    }
-    
-    for (int x = 0; x < 40; x++) {
-        // Lookup the byte and, if needed, the pattern data
-        uint8_t ch, pat;
-        if ((pattr & PATTR_HIRES) && y < 200)
-            //ch = pat = u->ram[0xA000 + y * 40 + x];
-            //ch = pat = busRead(0xA000 + y * 40 + x,0);    
-            ch = pat = ram[0xA000 + y * 40 + x];
-
-        else {
-            //ch = u->ram[0xBB80 + (y >> 3) * 40 + x];
-            if (!u->enMonitor){
-              ch = ram[0xBB80 + (y >> 3) * 40 + x];  //oui
-            }
-            else{
-              ch = ramMoni[(y >> 3) * 40 + x];  
-            }
-            int off = (lattr & LATTR_DSIZE ? y >> 1 : y) & 7;
-            const uint8_t* base;
-            if (pattr & PATTR_HIRES)
-                if (lattr & LATTR_ALT)
-                    //base = u->ram + 0x9C00;
-                    base = ram + 0x9C00;  //altcharset hires
-                else
-                    //base = u->ram + 0x9800;
-                    base = ram + 0x9800;  //charset hires
-            else if (lattr & LATTR_ALT)
-                //base = u->ram + 0xB800;
-                base = ram + 0xB800;  //altcharset text
-            else
-                 if (!u->enMonitor)
-                    base = ram + 0xB400;  //charset text
-                 else 
-                    base = charset;
-                /*
-                 if (!u->enMonitor)
-                    base = ram + 0xB400;  //charset text
-                 else if (u->pattrSave & PATTR_HIRES)
-                     base = ram + 0x9800;  //charset hires
-                      else base = ram + 0xB400;
-                */ 
-            pat = base[((ch & 0x7F) << 3) | off];
-        }
-
-        // Handle state-chaging attributes
-        if (!(ch & 0x60)) {
-            pat = 0x00;
-            switch (ch & 0x18) {
-                case 0x00:
-                    fgcol = ch & 7;
-                    break;
-                case 0x08:
-                    lattr = ch & 7;
-                    break;
-                case 0x10:
-                    bgcol = ch & 7;
-                    break;
-                case 0x18:
-                    pattr = ch & 7;
-                    break;
-            }
-        }
-
-        // Pick up the colors for the pattern
-        uint8_t c_fgcol = fgcol;
-        uint8_t c_bgcol = bgcol;
-
-        // inverse video
-        if (ch & 0x80) {
-            c_bgcol = c_bgcol ^ 0x07;
-            c_fgcol = c_fgcol ^ 0x07;
-        }
-        // blink
-        if ((lattr & LATTR_BLINK) && blink_state) c_fgcol = c_bgcol;
-
-        // Draw the pattern
-        uint8_t c;
-        c = pat & 0x20 ? c_fgcol : c_bgcol;
-        *p = c << 4;
-        c = pat & 0x10 ? c_fgcol : c_bgcol;
-        *p++ |= c;
-        c = pat & 0x08 ? c_fgcol : c_bgcol;
-        *p = c << 4;
-        c = pat & 0x04 ? c_fgcol : c_bgcol;
-        *p++ |= c;
-        c = pat & 0x02 ? c_fgcol : c_bgcol;
-        *p = c << 4;
-        c = pat & 0x01 ? c_fgcol : c_bgcol;
-        *p++ |= c;
-    }
-
-    int x = 0;
-    int i;
-    //il faut deux marges de 80 pixels de chaque coté donc 40
-    for (i=0;i<40;i++) out[x++] = 0;
-    
-    for (int i = 0; i < 120; i++) {
-        uint8_t v = u->fb[i];
-
-        // pixel gauche (nibble haut)
-        uint8_t color = (v >> 4) & 0x07;
-        out[x++] = pal[color];
-
-        // pixel droit (nibble bas)
-        color = v & 0x07;
-        out[x++] = pal[color];
-    }
-    for (i=0;i<40;i++) out[x++] = 0;
-    
-    u->pattr = pattr;
-
-    
-}
-
-void ula_endframe(Ula* u)
+void __not_in_flash_func(ula_render_oric_line)(
+    uint8_t       *pattr_io,
+    uint16_t       y,
+    const uint8_t *oric_ram,
+    const uint8_t *text_override,
+    const uint8_t *charset_override,
+    bool           blink_hide,
+    uint8_t        fb_out[ORIC_FRAMEBUFFER_SIZE])
 {
-    uint8_t c = ps2kbd_read();
-    
-    if (c != 0)
-    {
-        ula_kbdScancode = c;
+    uint8_t  pattr = *pattr_io;
+    uint8_t  lattr = 0;
+    uint8_t  fgcol = 7;
+    uint8_t  bgcol = 0;
+    uint8_t *p     = fb_out;
+
+    for (uint16_t x = 0; x < ORIC_SCREEN_COLS; x++) {
+        uint8_t ch, pat;
+
+        if ((pattr & PATTR_HIRES) && y < 200u) {
+            ch = pat = oric_ram[ORIC_HIRES_ADDR + y * ORIC_SCREEN_COLS + x];
+        } else {
+            uint16_t cell = (uint16_t)((y >> 3) * ORIC_SCREEN_COLS + x);
+            ch = text_override ? text_override[cell]
+                               : oric_ram[ORIC_SCREEN_ADDR + cell];
+
+            int off = ((lattr & LATTR_DSIZE) ? (y >> 1) : y) & 7;
+            const uint8_t *base;
+            if (pattr & PATTR_HIRES) {
+                base = oric_ram + ((lattr & LATTR_ALT) ? 0x9C00u : 0x9800u);
+            } else if (lattr & LATTR_ALT) {
+                base = oric_ram + 0xB800u;
+            } else {
+                base = charset_override ? charset_override : (oric_ram + 0xB400u);
+            }
+            pat = base[((ch & 0x7Fu) << 3) | (uint16_t)off];
+        }
+
+        if (!(ch & 0x60u)) {
+            pat = 0x00u;
+            switch (ch & 0x18u) {
+                case 0x00u: fgcol = ch & 7u; break;
+                case 0x08u: lattr = ch & 7u; break;
+                case 0x10u: bgcol = ch & 7u; break;
+                case 0x18u: pattr = ch & 7u; break;
+            }
+        }
+
+        uint8_t c_fg = fgcol;
+        uint8_t c_bg = bgcol;
+
+        if (ch & 0x80u) {
+            c_fg ^= 0x07u;
+            c_bg ^= 0x07u;
+        }
+        if ((lattr & LATTR_BLINK) && blink_hide) {
+            c_fg = c_bg;
+        }
+
+        uint8_t c0 = (pat & 0x20u) ? c_fg : c_bg;
+        uint8_t c1 = (pat & 0x10u) ? c_fg : c_bg;
+        *p++ = (uint8_t)((c0 << 4) | c1);
+
+        c0 = (pat & 0x08u) ? c_fg : c_bg;
+        c1 = (pat & 0x04u) ? c_fg : c_bg;
+        *p++ = (uint8_t)((c0 << 4) | c1);
+
+        c0 = (pat & 0x02u) ? c_fg : c_bg;
+        c1 = (pat & 0x01u) ? c_fg : c_bg;
+        *p++ = (uint8_t)((c0 << 4) | c1);
     }
-    
+
+    *pattr_io = pattr;
+}
+
+void __not_in_flash_func(ula_scanline)(Ula *u, uint16_t y, uint8_t *vga_out)
+{
+    if (y >= ORIC_SCREEN_HEIGHT) {
+        memset(vga_out, 0, 320);
+        return;
+    }
+
+    bool blink_hide = (u->blink_counter & 0x10) != 0;
+    uint8_t pattr   = u->enMonitor ? 0u : u->pattr;
+
+    ula_render_oric_line(&pattr,
+                         y,
+                         ram,
+                         u->enMonitor ? ramMoni : NULL,
+                         u->enMonitor ? charset : NULL,
+                         blink_hide,
+                         u->fb);
+
+    if (!u->enMonitor) {
+        u->pattr = pattr;
+    }
+
+    /* Centrage dans 320 pixels virtuels : 40 px noir | 240 px Oric | 40 px noir */
+    int pos = 0;
+    for (int i = 0; i < 40; i++) {
+        vga_out[pos++] = 0;
+    }
+    for (int i = 0; i < (int)ORIC_FRAMEBUFFER_SIZE; i++) {
+        uint8_t v = u->fb[i];
+        vga_out[pos++] = s_vgaPal[(v >> 4) & 0x07u];
+        vga_out[pos++] = s_vgaPal[v & 0x07u];
+    }
+    for (int i = 0; i < 40; i++) {
+        vga_out[pos++] = 0;
+    }
+}
+
+void __not_in_flash_func(ula_endframe)(Ula *u)
+{
+    /* Vide completement le FIFO PS/2 pour ne jamais perdre une sequence E0/F0 */
+    for (int i = 0; i < 8; i++) {
+        uint8_t c = ps2kbd_read();
+        if (c == 0) {
+            break;
+        }
+        ps2_queue_push(c);
+    }
+
     nes_read_finish();
     nes_read_start();
     ula_nesValue = nes_get_state_1();
-    ula_nesSt = 1;
-   
-    //clignotement ula a faire
-    //u->blink_counter = (u->blink_counter + 1) & 0x3F; //valeur pour 50Hz
-    u->blink_counter = (u->blink_counter + 1) & 0x1F; //adaptation pour 60hz
+    ula_nesSt    = 1;
 
-     
+    u->blink_counter = (u->blink_counter + 1) & 0x1F;
 }
