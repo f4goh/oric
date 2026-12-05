@@ -1,0 +1,28 @@
+GAL22V10
+ORICJOY2
+
+CLK  PHI2 RW IO A3 A2 A1 A0 D3 D2 D1 GND
+D0   JOYACT LEARNN CLKROW CLKCOL IOCTRL RAMOE RAMWE LAST0E AYREG14 CLKREG VCC
+
+; Horloge interne rebouclee sur CLK (pin 1) : front montant a la retombee de PHI2
+; Declenche sur ecriture $030C (PCR) ou ecriture Port A ($030F/$0301)
+/CLKREG = /IO * /RW * A3 * A2 * /A1 * /A0 * PHI2 + /IO * /RW * A3 * A2 * A1 * A0 * PHI2 + /IO * /RW * /A3 * /A2 * /A1 * A0 * PHI2
+
+; Memorise si la derniere ecriture Port A (A0=1) etait $0E (Reg 14)
+LAST0E.R = A0 * D3 * D2 * D1 * /D0 + /A0 * LAST0E
+
+; Sur ecriture $030C (A0=0) avec CA2=1 (D3*D2*D1=1, ex $FF), valide AYREG14 = LAST0E
+AYREG14.R = /A0 * D3 * D2 * D1 * LAST0E + A0 * AYREG14 + /D3 * AYREG14 + /D2 * AYREG14 + /D1 * AYREG14
+
+; Horloges des 74LS273 (front montant a la retombee de PHI2)
+; CLKCOL ne declenche que lorsque le registre 14 de l'AY est selectionne (filtre le son)
+/CLKROW = /IO * /RW * /A3 * /A2 * /A1 * /A0 * PHI2
+/CLKCOL = /IO * /RW * A3 * A2 * A1 * A0 * AYREG14 * PHI2 + /IO * /RW * /A3 * /A2 * /A1 * A0 * AYREG14 * PHI2
+
+; Blocage du VIA 6522 et controle de la SRAM TC551001
+/IOCTRL = /JOYACT * LEARNN * /IO * /A3 * /A2 * /A1 * /A0 * RW
+/RAMOE  = /JOYACT * LEARNN * /IO * /A3 * /A2 * /A1 * /A0 * RW * PHI2
+/RAMWE  = /JOYACT * /LEARNN * /IO * /A3 * /A2 * /A1 * /A0 * RW * PHI2
+
+DESCRIPTION
+Oric-1 / Atmos programmable DB9 joystick interface (GAL22V10 + TC551001 + 2x 74LS273)

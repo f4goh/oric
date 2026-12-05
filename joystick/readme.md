@@ -34,8 +34,7 @@ L'examen du code de l'émulateur ([bus.c](file:///home/alecren/Documents/oric/or
 
 ## 3. Schéma de câblage et fichiers
 
-- Fichier GAL (`galasm`) : [oric_joystick.pld](file:///home/alecren/Documents/oric/joystick/oric_joystick.pld)
-- Schéma de câblage : [schema_joystick_oric.png](file:///home/alecren/Documents/oric/joystick/schema_joystick_oric.png)
+- Fichier GAL (`galasm`) : [oric_joystick.pld]
 
 ![Joystick](images/joystick.png)
 
