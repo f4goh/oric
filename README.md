@@ -1,6 +1,6 @@
 # ORIC ATMOS
 
-## [ORIC FULL simulator](https://f4goh.github.io/oric/simulateurOric/) 
+## [ORIC FULL simulator](https://f4goh.github.io/oric/EmulateurORICJS/) 
 
 ![oricatmosjs](images/oricatmosjs.png)
 
@@ -8,7 +8,7 @@
 
 ![oricstudio](images/oricstudio.png)
 
-## [Simple 6502 ASM simulator](https://f4goh.github.io/oric/simulateur6502/) 
+## [FULL 6502 ASM simulator](https://f4goh.github.io/oric/simulateurOric/) 
 
 ![oricsimu](images/oricsimu.png)
 
