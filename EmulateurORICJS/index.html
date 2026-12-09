@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Émulateur Oric Atmos + Microdisc (HTML/JS/CSS) F4GOH</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">ORIC ATMOS</span>
+      <div>
+        <div class="brand-title">Émulateur Oric Atmos &amp; Microdisc (F4GOH)</div>
+        <div class="brand-sub">6502 @ 1 MHz · ULA TEXT/HIRES · VIA 6522 · AY-3-8910 · WD1793 · Moniteur F3 · Config F4</div>
+      </div>
+    </div>
+    <div class="quick-actions">
+      <button type="button" id="btnNmi" title="Envoyer une interruption NMI (F1)">F1 NMI</button>
+      <button type="button" id="btnReset" class="danger" title="Reset Oric Atmos (F2)">F2 Reset</button>
+      <button type="button" id="btnMonitor" class="primary" title="Mini-Moniteur 6502 & Woz ASM (F3)">F3 Moniteur</button>
+      <button type="button" id="btnConfig" class="primary" title="Configurateur OSD (F4)">F4 Config</button>
+      <button type="button" id="btnPause">Pause</button>
+      <button type="button" id="btnBmp">Capture .BMP</button>
+    </div>
+  </header>
+
+  <main class="main-layout">
+    <section class="screen-column">
+      <div class="monitor-bezel" id="monitorBezel">
+        <canvas id="oricScreen" width="240" height="224"></canvas>
+        <div class="scanlines" id="scanlinesOverlay"></div>
+      </div>
+      <div class="status-bar">
+        <span id="statusMode">Atmos Simple</span>
+        <span id="statusVideo">Vidéo: TEXT 40×28</span>
+        <span>Glisser-déposer .TAP ou .DSK sur l'écran</span>
+      </div>
+
+      <div class="panel acia-console-panel">
+        <div class="acia-header">
+          <h3>Console Série ACIA 6551 ($031C–$031F)</h3>
+          <div class="acia-header-controls">
+            <label><input type="checkbox" id="aciaHexMode" /> Mode Hexadécimal (Hex / Texte)</label>
+            <button type="button" id="btnAciaClear">Effacer</button>
+          </div>
+        </div>
+        <pre id="aciaOutput" class="acia-output"></pre>
+        <div class="acia-input-row">
+          <input type="text" id="aciaInput" placeholder="Texte à envoyer vers l'Oric (ex: Bonjour) ou octets Hex si coché (ex: 41 42 0D)..." />
+          <label class="acia-cr-label"><input type="checkbox" id="aciaSendCr" checked /> +CR ($0D)</label>
+          <button type="button" id="btnAciaSend" class="primary">Envoyer</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="controls-column">
+      <div class="panel">
+        <h3>Machine, Vidéo &amp; Audio</h3>
+        <div class="row-field">
+          <label for="machineMode">Mode Machine</label>
+          <select id="machineMode">
+            <option value="atmos">Atmos Simple (.TAP)</option>
+            <option value="microdisc">Atmos + Microdisc (.DSK)</option>
+          </select>
+        </div>
+        <div class="row-field">
+          <label for="kbdLayout">Clavier PC</label>
+          <select id="kbdLayout">
+            <option value="azerty" selected>AZERTY (FR)</option>
+            <option value="qwerty">QWERTY (US)</option>
+          </select>
+        </div>
+        <div class="row-field">
+          <label for="paletteSelect">Palette Vidéo</label>
+          <select id="paletteSelect">
+            <option value="0">RGB Couleur</option>
+            <option value="1">Vert CRT</option>
+            <option value="2">Ambre CRT</option>
+            <option value="3">Noir &amp; Blanc</option>
+          </select>
+        </div>
+        <div class="row-field">
+          <label><input type="checkbox" id="scanlinesToggle" /> Scanlines CRT</label>
+          <label><input type="checkbox" id="muteAudio" /> Audio Muet</label>
+        </div>
+        <div class="row-field">
+          <label for="audioVolume">Volume AY-3-8910</label>
+          <input type="range" id="audioVolume" min="0" max="100" value="50" />
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>Cassette (.TAP)</h3>
+        <div class="file-status" id="tapeStatus">Aucune cassette (.TAP) chargée</div>
+        <div class="row-field">
+          <select id="tapPresetSelect" style="flex:1;">
+            <option value="">-- Choisir un .TAP (roms/) --</option>
+          </select>
+          <button type="button" id="btnLoadPresetTap" class="primary">Charger</button>
+        </div>
+        <div class="row-field">
+          <input type="file" id="tapFileInput" accept=".tap,.TAP" />
+        </div>
+        <div class="row-field">
+          <label><input type="checkbox" id="autoCload" checked /> Auto-taper <code>CLOAD""</code></label>
+        </div>
+        <div class="btn-group">
+          <button type="button" id="btnRewindTape">Rembobiner</button>
+          <button type="button" id="btnEjectTape">Éjecter</button>
+          <button type="button" id="btnSaveTape" class="primary" disabled>Sauver CSAVE .TAP</button>
+        </div>
+        <div class="hint">Tapez <code>CSAVE "NOM"</code> dans l'Oric puis cliquez sur <em>Sauver CSAVE .TAP</em>.</div>
+      </div>
+
+      <div class="panel">
+        <h3>Disquettes Microdisc (.DSK)</h3>
+        <div class="file-status" id="dskAStatus">Lecteur A: Vide</div>
+        <div class="row-field">
+          <label for="dskAInput">Lecteur A:</label>
+          <input type="file" id="dskAInput" accept=".dsk,.DSK" />
+        </div>
+        <div class="btn-group" style="margin-bottom:10px;">
+          <button type="button" id="btnEjectDskA">Éjecter A:</button>
+          <button type="button" id="btnSaveDskA" class="primary" disabled>Sauver .DSK A:</button>
+        </div>
+
+        <div class="file-status" id="dskBStatus">Lecteur B: Vide</div>
+        <div class="row-field">
+          <label for="dskBInput">Lecteur B:</label>
+          <input type="file" id="dskBInput" accept=".dsk,.DSK" />
+        </div>
+        <div class="btn-group">
+          <button type="button" id="btnEjectDskB">Éjecter B:</button>
+          <button type="button" id="btnSaveDskB" class="primary" disabled>Sauver .DSK B:</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>Manette USB (Gamepad API)</h3>
+        <div class="gamepad-badge" id="gamepadStatus">Aucune manette USB détectée</div>
+        <div class="row-field">
+          <label><input type="checkbox" id="gamepadEnabled" checked /> Activer</label>
+          <select id="gamepadPreset">
+            <option value="arrows">Flèches + Espace</option>
+            <option value="zqsd">ZQSD + Espace</option>
+            <option value="wasd">WASD + Espace</option>
+            <option value="ijkl">IJKL + Retour</option>
+            <option value="custom">Perso</option>
+          </select>
+          <button type="button" id="btnResetGamepad">Défaut</button>
+        </div>
+        <div id="gamepadMapGrid" class="gamepad-grid"></div>
+      </div>
+
+      <div class="panel">
+        <h3>Snapshots (.SNA)</h3>
+        <div class="btn-group">
+          <button type="button" id="btnSaveSna" class="primary">Sauver .SNA</button>
+          <label style="display:inline-flex;align-items:center;gap:6px;">
+            Charger .SNA: <input type="file" id="snaInput" accept=".sna,.SNA,.json" />
+          </label>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script src="roms.js"></script>
+  <script src="taps_catalog.js"></script>
+  <script src="cpu6502.js"></script>
+  <script src="ay38910.js"></script>
+  <script src="via6522.js"></script>
+  <script src="acia6551.js"></script>
+  <script src="ula.js"></script>
+  <script src="tape.js"></script>
+  <script src="microdisc.js"></script>
+  <script src="keyboard.js"></script>
+  <script src="gamepad.js"></script>
+  <script src="monitor.js"></script>
+  <script src="config_menu.js"></script>
+  <script src="bus.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,353 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background: #14161a;
+  color: #e6e8ec;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+}
+
+.topbar {
+  background: #1e2229;
+  border-bottom: 2px solid #c92a2a;
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-badge {
+  background: #c92a2a;
+  color: #fff;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 4px;
+  letter-spacing: 1px;
+  font-size: 14px;
+}
+
+.brand-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.brand-sub {
+  font-size: 11px;
+  color: #9aa0a6;
+}
+
+.quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+button, select, input[type="file"]::file-selector-button {
+  background: #2b303a;
+  color: #e6e8ec;
+  border: 1px solid #444b57;
+  border-radius: 4px;
+  padding: 5px 10px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+button:hover {
+  background: #3a414e;
+  border-color: #667085;
+}
+
+button.primary {
+  background: #1971c2;
+  border-color: #1c7ed6;
+}
+
+button.primary:hover {
+  background: #1c7ed6;
+}
+
+button.danger {
+  background: #a61e4d;
+  border-color: #c2255c;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.main-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 18px 20px;
+  max-width: 1380px;
+  margin: 0 auto;
+  align-items: flex-start;
+}
+
+.screen-column {
+  flex: 1 1 680px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.monitor-bezel {
+  position: relative;
+  background: #0d0e11;
+  border: 12px solid #252932;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), inset 0 0 0 2px #111;
+  width: 100%;
+  max-width: 720px;
+  aspect-ratio: 240 / 224;
+  overflow: hidden;
+}
+
+.monitor-bezel.drag-over {
+  border-color: #339af0;
+}
+
+#oricScreen {
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: #000;
+}
+
+.scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(0, 0, 0, 0.28) 3px
+  );
+  display: none;
+}
+
+.scanlines.active {
+  display: block;
+}
+
+.status-bar {
+  width: 100%;
+  max-width: 720px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  background: #1e2229;
+  border: 1px solid #323844;
+  border-radius: 4px;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: monospace;
+  font-size: 11px;
+  color: #adb5bd;
+}
+
+.controls-column {
+  flex: 0 0 380px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 900px) {
+  .controls-column {
+    flex: 1 1 100%;
+  }
+}
+
+.panel {
+  background: #1e2229;
+  border: 1px solid #323844;
+  border-radius: 6px;
+  padding: 12px;
+}
+
+.panel h3 {
+  margin: 0 0 10px 0;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #74c0fc;
+  border-bottom: 1px solid #2e3440;
+  padding-bottom: 5px;
+}
+
+.row-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.row-field:last-child {
+  margin-bottom: 0;
+}
+
+.row-field label {
+  color: #ced4da;
+  font-weight: 500;
+}
+
+.btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.file-status {
+  font-family: monospace;
+  font-size: 11px;
+  color: #9be9a8;
+  background: #14161a;
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid #2b303a;
+  margin-bottom: 6px;
+  word-break: break-all;
+}
+
+.gamepad-badge {
+  font-family: monospace;
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #14161a;
+  border: 1px solid #2b303a;
+  color: #ffa94d;
+  margin-bottom: 8px;
+}
+
+.gamepad-badge.connected {
+  color: #69db7c;
+  border-color: #2b8a3e;
+}
+
+.hint {
+  font-size: 11px;
+  color: #868e96;
+  margin-top: 4px;
+}
+
+.gamepad-grid {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 4px 6px;
+  align-items: center;
+  margin-top: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.gamepad-grid .gp-lbl {
+  font-size: 11px;
+  color: #ced4da;
+}
+
+.gamepad-grid select {
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.gamepad-grid .gp-learn {
+  padding: 2px 6px;
+  font-size: 10px;
+  font-family: monospace;
+}
+
+.gamepad-grid .gp-learn.listening {
+  background: #e67700;
+  border-color: #ffa94d;
+  color: #fff;
+}
+
+.acia-console-panel {
+  width: 100%;
+  max-width: 720px;
+  margin-top: 10px;
+}
+
+.acia-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.acia-header h3 {
+  margin: 0;
+  border: none;
+  padding: 0;
+}
+
+.acia-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.acia-output {
+  background: #0d0e11;
+  color: #69db7c;
+  border: 1px solid #323844;
+  border-radius: 4px;
+  padding: 8px;
+  height: 110px;
+  overflow-y: auto;
+  margin: 0 0 8px 0;
+  font-family: monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.acia-input-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.acia-input-row input[type="text"] {
+  flex: 1;
+  background: #14161a;
+  color: #e6e8ec;
+  border: 1px solid #444b57;
+  border-radius: 4px;
+  padding: 5px 8px;
+  font-family: monospace;
+  font-size: 12px;
+}
+
+.acia-cr-label {
+  font-size: 11px;
+  color: #adb5bd;
+  white-space: nowrap;
+}

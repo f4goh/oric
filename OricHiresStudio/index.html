@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Oric HIRES Studio — Éditeur Graphique &amp; Calque d'Attributs</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand-badge">ORIC HIRES STUDIO</span>
+    <div class="studio-tabs">
+      <button type="button" class="studio-tab active" data-studiotab="tabHires">Écran HIRES</button>
+      <button type="button" class="studio-tab" data-studiotab="tabCharset">Police (Charset)</button>
+      <button type="button" class="studio-tab" data-studiotab="tabSprites">Sprites &amp; Anim</button>
+    </div>
+
+    <div class="spacer"></div>
+
+    <button type="button" id="btnSaveProj" title="Enregistrer tout le projet (.oricproj)">Sauver Projet</button>
+    <button type="button" id="btnLoadProj" title="Charger un projet (.oricproj)">Charger Projet</button>
+    <button type="button" id="btnImportImg" class="primary">Importer Image</button>
+    <button type="button" id="btnLoadBin">Ouvrir .BIN/.TAP</button>
+    <button type="button" id="btnSaveTap" class="primary">Sauver .TAP</button>
+    <button type="button" id="btnSaveBin">Sauver .BIN</button>
+    <button type="button" id="btnSavePng">Sauver .PNG</button>
+    <button type="button" id="btnExportAsm">Export ASM</button>
+  </header>
+
+  <div id="tabHires" class="studio-panel active">
+  <div class="hires-subbar">
+    <button type="button" id="btnClear">Effacer</button>
+    <button type="button" id="btnUndo" title="Annuler (Ctrl+Z)" disabled>↶ Annuler</button>
+    <button type="button" id="btnRedo" title="Rétablir (Ctrl+Y)" disabled>↷ Rétablir</button>
+    <label>Zoom:
+      <select id="zoomSelect">
+        <option value="1">1× (240×200)</option>
+        <option value="2">2× (480×400)</option>
+        <option value="3" selected>3× (720×600)</option>
+        <option value="4">4× (960×800)</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="checkGrid" /> Grille octets (G)</label>
+    <label><input type="checkbox" id="checkScanlines" /> Scanlines</label>
+  </div>
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="panel-box">
+        <h4>Mode d'édition</h4>
+        <div class="mode-switch">
+          <button type="button" id="modePixels" class="active">Pixels</button>
+          <button type="button" id="modeAttrs">Attributs</button>
+        </div>
+      </div>
+
+      <div class="panel-box">
+        <h4>Outils Pixels</h4>
+        <div class="tool-grid">
+          <button type="button" data-tool="pencil" class="active">Crayon</button>
+          <button type="button" data-tool="eraser">Gomme</button>
+          <button type="button" data-tool="line">Ligne</button>
+          <button type="button" data-tool="rect">Rectangle</button>
+          <button type="button" data-tool="rectFill">Rect. Plein</button>
+          <button type="button" data-tool="circle">Cercle</button>
+          <button type="button" data-tool="circleFill">Cercle Plein</button>
+          <button type="button" data-tool="fill">Remplir</button>
+          <button type="button" data-tool="picker" style="grid-column:span 2;">Pipette (Couleur / Attribut)</button>
+        </div>
+      </div>
+
+      <div class="panel-box">
+        <h4>Calque d'Attributs (Oric)</h4>
+        <div class="attr-row">
+          <label>Affichage calque:
+            <select id="viewModeSelect">
+              <option value="pixels">Pixels seuls</option>
+              <option value="attributes">Calque Attributs seuls</option>
+              <option value="overlay">Pixels + Calque Attributs</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="attr-btns">
+          <button type="button" data-attr="ink" class="active">INK</button>
+          <button type="button" data-attr="paper">PAPER</button>
+          <button type="button" data-attr="noip">NOIP</button>
+        </div>
+
+        <div class="attr-row">
+          <label>Lignes cibles:
+            <select id="lineFilterSelect">
+              <option value="all">Toutes les lignes</option>
+              <option value="even">Lignes paires</option>
+              <option value="odd">Lignes impaires</option>
+            </select>
+          </label>
+          <label><input type="checkbox" id="checkInvert" /> Inversion vidéo (bit 7 / $80)</label>
+        </div>
+
+        <div class="color-grid">
+          <button type="button" class="color-btn" data-code="0" title="0: Noir" style="background:#000000;"></button>
+          <button type="button" class="color-btn" data-code="1" title="1: Rouge" style="background:#ff0000;"></button>
+          <button type="button" class="color-btn" data-code="2" title="2: Vert" style="background:#00ff00;"></button>
+          <button type="button" class="color-btn" data-code="3" title="3: Jaune" style="background:#ffff00;"></button>
+          <button type="button" class="color-btn" data-code="4" title="4: Bleu" style="background:#0000ff;"></button>
+          <button type="button" class="color-btn" data-code="5" title="5: Magenta" style="background:#ff00ff;"></button>
+          <button type="button" class="color-btn" data-code="6" title="6: Cyan" style="background:#00ffff;"></button>
+          <button type="button" class="color-btn selected" data-code="7" title="7: Blanc" style="background:#ffffff;"></button>
+        </div>
+
+        <div class="tool-grid" style="margin-top:8px;">
+          <button type="button" id="btnFillCol0Paper" title="Appliquer PAPER sur toute la colonne 0">Col 0 PAPER</button>
+          <button type="button" id="btnFillCol1Ink" title="Appliquer INK sur toute la colonne 1">Col 1 INK</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="canvas-area">
+      <div class="canvas-scroll">
+        <div class="canvas-stage" id="canvasStage">
+          <canvas id="oricCanvas" width="240" height="200"></canvas>
+          <canvas id="overlayCanvas" width="720" height="600"></canvas>
+          <div class="scanlines" id="scanlinesOverlay"></div>
+        </div>
+      </div>
+      <div class="statusbar">
+        <span id="statusCoords">X:0 Y:0 | Col:0 ($A000=$40)</span>
+        <span id="statusAttr">INK:Blanc PAPER:Noir</span>
+        <span id="statusHistory">Undo:0 Redo:0</span>
+        <span>Clic gauche: dessiner/poser · Clic droit: effacer/reset octet</span>
+      </div>
+    </main>
+  </div>
+  </div>
+
+  <!-- Onglet 2 : Éditeur Police (Charset 6x8) -->
+  <div id="tabCharset" class="studio-panel">
+    <div class="cs-layout">
+      <div class="cs-left panel-box">
+        <h4>Sélection du caractère ($20 – $7F)</h4>
+        <div style="margin-bottom:8px;">
+          <label>Police active:
+            <select id="csBankSelect">
+              <option value="std">Police principale (Standard)</option>
+              <option value="alt">Police alternative (Alt)</option>
+            </select>
+          </label>
+        </div>
+        <div id="csCharGrid" class="cs-char-grid"></div>
+      </div>
+      <div class="cs-center panel-box">
+        <h4 id="csCurrentLabel">Caractère : 'A' ($41 / 65)</h4>
+        <canvas id="csEditCanvas" width="216" height="288"></canvas>
+        <div class="cs-mouse-hint">Clic gauche : Pixel blanc · Clic droit : Effacer pixel</div>
+        <div id="csCurrentBytes" class="cs-bytes-line">.byt $00,$00,$00,$00,$00,$00,$00,$00</div>
+        <div class="tool-grid" style="margin-top:8px;">
+          <button type="button" id="csBtnInvert">Inverser</button>
+          <button type="button" id="csBtnClearChar">Vider</button>
+          <button type="button" id="csBtnResetChar">Reset Caractère</button>
+          <button type="button" id="csBtnResetAll">Reset Police ROM</button>
+          <button type="button" id="csShiftLeft">← Décaler G</button>
+          <button type="button" id="csShiftRight">Décaler D →</button>
+          <button type="button" id="csShiftUp">↑ Décaler H</button>
+          <button type="button" id="csShiftDown">↓ Décaler B</button>
+        </div>
+      </div>
+      <div class="cs-right panel-box">
+        <h4>Export ASM de la Police</h4>
+        <div class="attr-row">
+          <label>Lettre de départ: <select id="csStartChar"></select></label>
+          <label>Lettre d'arrivée: <select id="csEndChar"></select></label>
+          <label>Directive:
+            <select id="csDirective">
+              <option value=".byt">.byt (OSDK / XA)</option>
+              <option value="DCB">DCB (6502js)</option>
+            </select>
+          </label>
+        </div>
+        <div class="btn-row" style="margin-bottom:8px;">
+          <button type="button" id="csBtnExport" class="primary">Générer</button>
+          <button type="button" id="csBtnCopy">Copier</button>
+          <button type="button" id="csBtnDownload">Télécharger .s</button>
+        </div>
+        <textarea id="csExportOutput" class="asm-output" style="height:340px;" readonly></textarea>
+      </div>
+    </div>
+  </div>
+
+  <!-- Onglet 3 : Éditeur Sprites & Animation -->
+  <div id="tabSprites" class="studio-panel">
+    <div class="workspace">
+      <aside class="sidebar">
+        <div class="panel-box">
+          <h4>Dimensions &amp; Nombre</h4>
+          <div class="attr-row">
+            <label>Largeur X (multiples de 6 px):
+              <input type="number" id="spColsInput" value="3" min="1" max="16" />
+            </label>
+            <label>Hauteur Y (lignes):
+              <input type="number" id="spHeightInput" value="16" min="1" max="64" />
+            </label>
+            <label>Nombre de sprites:
+              <input type="number" id="spCountInput" value="4" min="1" max="16" />
+            </label>
+            <button type="button" id="spBtnApplySize" class="primary">Appliquer</button>
+          </div>
+          <div id="spSizeBadge" class="cs-bytes-line">18×16 px</div>
+        </div>
+
+        <div class="panel-box">
+          <h4>Mode &amp; Outils</h4>
+          <div class="mode-switch" style="margin-bottom:6px;">
+            <button type="button" id="spModePixels" class="active">Pixels</button>
+            <button type="button" id="spModeAttrs">Attributs</button>
+          </div>
+          <div class="tool-grid">
+            <button type="button" data-sptool="pencil" class="active">Crayon</button>
+            <button type="button" data-sptool="eraser">Gomme</button>
+            <button type="button" data-sptool="line">Ligne</button>
+            <button type="button" data-sptool="rect">Rectangle</button>
+            <button type="button" data-sptool="fill" style="grid-column:span 2;">Remplir</button>
+          </div>
+        </div>
+
+        <div class="panel-box">
+          <h4>Attributs &amp; Grille</h4>
+          <select id="spViewMode" style="margin-bottom:6px;">
+            <option value="pixels">Pixels seuls</option>
+            <option value="attributes">Calque Attributs seuls</option>
+            <option value="overlay">Pixels + Calque Attributs</option>
+          </select>
+          <div class="attr-btns">
+            <button type="button" data-spattr="ink" class="active">INK</button>
+            <button type="button" data-spattr="paper">PAPER</button>
+            <button type="button" data-spattr="noip">NOIP</button>
+          </div>
+          <label><input type="checkbox" id="spCheckInvert" /> Inversion (bit 7)</label><br />
+          <label><input type="checkbox" id="spCheckGrid" checked /> Grille pixels &amp; octets (6px)</label>
+          <div class="color-grid">
+            <button type="button" class="color-btn sp-color-btn" data-code="0" style="background:#000000;"></button>
+            <button type="button" class="color-btn sp-color-btn" data-code="1" style="background:#ff0000;"></button>
+            <button type="button" class="color-btn sp-color-btn" data-code="2" style="background:#00ff00;"></button>
+            <button type="button" class="color-btn sp-color-btn" data-code="3" style="background:#ffff00;"></button>
+            <button type="button" class="color-btn sp-color-btn" data-code="4" style="background:#0000ff;"></button>
+            <button type="button" class="color-btn sp-color-btn" data-code="5" style="background:#ff00ff;"></button>
+            <button type="button" class="color-btn sp-color-btn" data-code="6" style="background:#00ffff;"></button>
+            <button type="button" class="color-btn sp-color-btn selected" data-code="7" style="background:#ffffff;"></button>
+          </div>
+        </div>
+      </aside>
+
+      <main class="canvas-area">
+        <div class="sp-top-frames">
+          <span>Frames:</span>
+          <div id="spFrameTabs" class="sp-frame-tabs"></div>
+          <button type="button" id="spBtnCopyPrev">Copier précédente</button>
+          <button type="button" id="spBtnClearFrame">Vider frame</button>
+        </div>
+
+        <div class="sp-main-split">
+          <div class="sp-stage-wrap">
+            <div class="canvas-stage" style="position:relative;">
+              <canvas id="spEditCanvas"></canvas>
+              <canvas id="spGridCanvas" style="position:absolute;inset:0;pointer-events:none;"></canvas>
+            </div>
+          </div>
+
+          <div class="sp-anim-panel panel-box">
+            <h4>Aperçu Animation</h4>
+            <div class="sp-anim-box">
+              <canvas id="spAnimCanvas"></canvas>
+            </div>
+            <div id="spAnimBadge" class="cs-bytes-line" style="text-align:center;">Frame 1 / 4</div>
+            <div class="btn-row" style="justify-content:center;margin:8px 0;">
+              <button type="button" id="spBtnPlay" class="primary">▶ Lire</button>
+            </div>
+            <label>Vitesse: <span id="spFpsLabel">6 FPS</span>
+              <input type="range" id="spFpsRange" min="1" max="24" value="6" style="width:100%;" />
+            </label>
+
+            <h4 style="margin-top:12px;">Export ASM (.byt)</h4>
+            <div class="btn-row" style="margin-bottom:6px;">
+              <select id="spDirective">
+                <option value=".byt">.byt</option>
+                <option value="DCB">DCB</option>
+              </select>
+              <button type="button" id="spBtnExport" class="primary">Générer</button>
+              <button type="button" id="spBtnCopy">Copier</button>
+              <button type="button" id="spBtnDownload">.s</button>
+            </div>
+            <textarea id="spExportOutput" class="asm-output" style="height:170px;" readonly></textarea>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <input type="file" id="fileInputProj" accept=".oricproj,.json" style="display:none" />
+  <input type="file" id="fileInputImg" accept="image/*" style="display:none" />
+  <input type="file" id="fileInputBin" accept=".bin,.BIN,.tap,.TAP" style="display:none" />
+
+  <!-- Modal Import Image -->
+  <div id="importModal" class="modal">
+    <div class="modal-card">
+      <h3>Importer &amp; Convertir Image vers Oric HIRES (240×200)</h3>
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="impMode">Algorithme de conversion</label>
+          <select id="impMode">
+            <option value="floyd">Tramage Floyd-Steinberg (N&amp;B)</option>
+            <option value="atkinson">Tramage Atkinson (N&amp;B net)</option>
+            <option value="bayer">Tramage Bayer 4×4</option>
+            <option value="threshold">Seuil direct (N&amp;B)</option>
+            <option value="autocolor">Auto-Couleur par ligne (PAPER+INK)</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label for="impThreshold">Seuil (0–255)</label>
+          <input type="range" id="impThreshold" min="0" max="255" value="128" />
+        </div>
+        <div class="form-field">
+          <label for="impContrast">Contraste (-100..+100)</label>
+          <input type="range" id="impContrast" min="-100" max="100" value="0" />
+        </div>
+        <div class="form-field">
+          <label for="impBrightness">Luminosité (-100..+100)</label>
+          <input type="range" id="impBrightness" min="-100" max="100" value="0" />
+        </div>
+      </div>
+      <label><input type="checkbox" id="impInvert" /> Inverser luminosité</label>
+      <canvas id="importPreview" class="preview-canvas" width="240" height="200"></canvas>
+      <div class="modal-actions">
+        <button type="button" id="btnImpCancel">Annuler</button>
+        <button type="button" id="btnImpApply" class="primary">Appliquer sur le canevas</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Export ASM -->
+  <div id="asmModal" class="modal">
+    <div class="modal-card">
+      <h3>Exporter en Assembleur 6502 (HIRES)</h3>
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="expX">Colonne X départ (0–39)</label>
+          <input type="number" id="expX" value="0" min="0" max="39" />
+        </div>
+        <div class="form-field">
+          <label for="expY">Ligne Y départ (0–199)</label>
+          <input type="number" id="expY" value="0" min="0" max="199" />
+        </div>
+        <div class="form-field">
+          <label for="expW">Largeur W (octets, 1–40)</label>
+          <input type="number" id="expW" value="40" min="1" max="40" />
+        </div>
+        <div class="form-field">
+          <label for="expH">Hauteur H (lignes, 1–200)</label>
+          <input type="number" id="expH" value="200" min="1" max="200" />
+        </div>
+        <div class="form-field" style="grid-column:span 2;">
+          <label for="expDirective">Directive ASM</label>
+          <select id="expDirective">
+            <option value=".byt">.byt (OSDK / XA)</option>
+            <option value="DCB">DCB (6502js)</option>
+          </select>
+        </div>
+      </div>
+      <textarea id="asmOutput" class="asm-output" readonly></textarea>
+      <div class="modal-actions">
+        <button type="button" id="btnAsmClose">Fermer</button>
+        <button type="button" id="btnAsmCopy">Copier</button>
+        <button type="button" id="btnAsmDownload" class="primary">Télécharger .s</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="oric_gfx.js"></script>
+  <script src="oric_charset.js"></script>
+  <script src="importer.js"></script>
+  <script src="exporter.js"></script>
+  <script src="charset_editor.js"></script>
+  <script src="sprite_editor.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -14,6 +14,61 @@
 
 function SimulatorWidget(node) {
   var $node = $(node);
+  var psg = (typeof AY38910 === 'function') ? AY38910() : null;
+  var via = (typeof VIA6522 === 'function') ? VIA6522(psg) : null;
+  var aciaTxBytes = [];
+  var aciaHexMode = false;
+  var acia = (typeof ACIA6551 === 'function') ? ACIA6551(function (byte) {
+    aciaTxBytes.push(byte & 0xff);
+    if (aciaTxBytes.length > 2048) aciaTxBytes.shift();
+    renderAciaOutput();
+  }) : null;
+
+  function renderAciaOutput() {
+    var el = $node.find('.aciaOutput')[0];
+    if (!el) return;
+    if (aciaHexMode) {
+      el.textContent = aciaTxBytes.map(function (b) {
+        return b.toString(16).toUpperCase().padStart(2, '0');
+      }).join(' ');
+    } else {
+      var s = '';
+      for (var i = 0; i < aciaTxBytes.length; i++) {
+        var b = aciaTxBytes[i];
+        if (b === 0x0d || b === 0x0a) s += '\n';
+        else if (b >= 32 && b < 127) s += String.fromCharCode(b);
+        else s += '.';
+      }
+      el.textContent = s;
+    }
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function sendAciaInput() {
+    if (!acia) return;
+    var inp = $node.find('.aciaInput')[0];
+    if (!inp || !inp.value) return;
+    var val = inp.value;
+    var bytes = [];
+    if (aciaHexMode) {
+      var tokens = val.trim().split(/[\s,;]+/);
+      for (var i = 0; i < tokens.length; i++) {
+        if (!tokens[i]) continue;
+        var parsed = parseInt(tokens[i].replace(/^\$/, ''), 16);
+        if (!isNaN(parsed)) bytes.push(parsed & 0xff);
+      }
+    } else {
+      for (var j = 0; j < val.length; j++) {
+        bytes.push(val.charCodeAt(j) & 0xff);
+      }
+      if ($node.find('.aciaSendCr').is(':checked')) {
+        bytes.push(0x0d);
+      }
+    }
+    if (bytes.length > 0) acia.pushRxBytes(bytes);
+    inp.value = '';
+  }
+
   var ui = UI();
   var display = Display();
   var memory = Memory();
@@ -28,9 +83,14 @@ function SimulatorWidget(node) {
     simulator.reset();
 
     $node.find('.assembleButton').click(function () {
-      assembler.assembleCode();
+      if (assembler.assembleCode()) {
+        simulator.rewindPC();
+      }
     });
-    $node.find('.runButton').click(simulator.runBinary);
+    $node.find('.runButton').click(function () {
+      if (psg) psg.initAudio();
+      simulator.runBinary();
+    });
     $node.find('.runButton').click(simulator.stopDebugger);
     $node.find('.resetButton').click(simulator.reset);
     $node.find('.hexdumpButton').click(assembler.hexdump);
@@ -51,13 +111,96 @@ function SimulatorWidget(node) {
       simulator.toggleMonitor(state);
     });
     $node.find('.start, .length').blur(simulator.handleMonitorRangeChange);
-    $node.find('.stepButton').click(simulator.debugExec);
+    $node.find('.stepButton').click(function () {
+      if (psg) psg.initAudio();
+      simulator.debugExec();
+    });
+    $node.find('.stepOverButton').click(function () {
+      if (psg) psg.initAudio();
+      simulator.stepOver();
+    });
+    $(document).on('keydown', function (e) {
+      if (e.key === 'F7') {
+        if (!$node.find('.stepButton').prop('disabled')) {
+          e.preventDefault();
+          if (psg) psg.initAudio();
+          simulator.debugExec();
+        }
+      } else if (e.key === 'F8') {
+        if (!$node.find('.stepOverButton').prop('disabled')) {
+          e.preventDefault();
+          if (psg) psg.initAudio();
+          simulator.stepOver();
+        }
+      }
+    });
     $node.find('.gotoButton').click(simulator.gotoAddr);
     $node.find('.notesButton').click(ui.showNotes);
     $node.find('.downloadButton').click(display.downloadTap);
-   
-    var editor = $node.find('.code');
 
+    $node.find('.muteAudio').change(function () {
+      if (psg) {
+        psg.initAudio();
+        psg.setMuted(this.checked);
+      }
+    });
+    $node.find('.audioVolume').on('input change', function () {
+      if (psg) {
+        psg.setVolume(parseInt(this.value, 10) / 100);
+      }
+    });
+    $node.find('.simSpeed').change(function () {
+      simulator.setSpeed(this.value);
+    });
+
+    $node.find('.aciaHexMode').change(function () {
+      aciaHexMode = this.checked;
+      var inp = $node.find('.aciaInput')[0];
+      if (inp) {
+        inp.placeholder = aciaHexMode
+          ? 'Octets Hex séparés par espace (ex: 41 42 0D)...'
+          : 'Texte à envoyer vers l\'Oric (ex: Bonjour)...';
+      }
+      renderAciaOutput();
+    });
+    $node.find('.aciaClearBtn').click(function () {
+      aciaTxBytes = [];
+      renderAciaOutput();
+    });
+    $node.find('.aciaSendBtn').click(sendAciaInput);
+    $node.find('.aciaInput').keydown(function (e) {
+      if (e.keyCode === 13) {
+        e.preventDefault();
+        sendAciaInput();
+      }
+    });
+
+    var editor = $node.find('.code');
+    var highlights = $node.find('.code-highlights');
+    var gutterInner = $node.find('.code-gutter-inner');
+
+    function updateLineNumbers() {
+      if (!editor[0] || !gutterInner.length) return;
+      var count = editor[0].value.split('\n').length;
+      var nums = [];
+      for (var i = 1; i <= count; i++) nums.push(i);
+      gutterInner.text(nums.join('\n'));
+    }
+
+    function syncHighlightScroll() {
+      var st = editor[0] ? editor[0].scrollTop : 0;
+      var sl = editor[0] ? editor[0].scrollLeft : 0;
+      highlights.css('transform', 'translate(' + (-sl) + 'px, ' + (-st) + 'px)');
+      gutterInner.css('transform', 'translateY(' + (-st) + 'px)');
+    }
+
+    updateLineNumbers();
+    editor.on('scroll', syncHighlightScroll);
+    editor.on('keypress input', function () {
+      updateLineNumbers();
+      assembler.clearLineMap();
+      ui.highlightLine(-1);
+    });
     editor.on('keypress input', simulator.stop);
     editor.on('keypress input', ui.initialize);
     editor.keydown(ui.captureTabInEditor);
@@ -79,7 +222,7 @@ function SimulatorWidget(node) {
 
     var start = {
       assemble: true,
-      run: [false, 'Run'],
+      run: [false, 'Démarrer'],
       reset: false,
       hexdump: false,
       disassemble: false,
@@ -87,7 +230,7 @@ function SimulatorWidget(node) {
     };
     var assembled = {
       assemble: false,
-      run: [true, 'Run'],
+      run: [true, 'Démarrer'],
       reset: true,
       hexdump: true,
       disassemble: true,
@@ -95,7 +238,7 @@ function SimulatorWidget(node) {
     };
     var running = {
       assemble: false,
-      run: [true, 'Stop'],
+      run: [true, 'Arrêter'],
       reset: true,
       hexdump: false,
       disassemble: false,
@@ -129,8 +272,11 @@ function SimulatorWidget(node) {
       $node.find('.debug').attr('disabled', !state.debug[0]);
       $node.find('.debug').attr('checked', state.debug[1]);
       $node.find('.stepButton').attr('disabled', !state.debug[1]);
+      $node.find('.stepOverButton').attr('disabled', !state.debug[1]);
       $node.find('.gotoButton').attr('disabled', !state.debug[1]);
-      $node.find('.downloadButton').attr('disabled', !state.run[0]);   
+      if (state.run) {
+        $node.find('.downloadButton').attr('disabled', !state.run[0]);
+      }
       currentState = state;
     }
 
@@ -166,6 +312,24 @@ function SimulatorWidget(node) {
       $node.find('.messages code').html($node.find('.notes').html());
     }
 
+    function highlightLine(lineNum) {
+      var $hl = $node.find('.code-highlights');
+      if (!$hl.length) return;
+      $hl.empty();
+      if (lineNum < 0) return;
+      var lineHeight = 19;
+      var topPx = lineNum * lineHeight;
+      var $marker = $('<div class="hl-line"></div>').css('top', topPx + 'px');
+      $hl.append($marker);
+
+      var $ed = $node.find('.code');
+      if ($ed[0]) {
+        var st = $ed[0].scrollTop;
+        var sl = $ed[0].scrollLeft;
+        $hl.css('transform', 'translate(' + (-sl) + 'px, ' + (-st) + 'px)');
+      }
+    }
+
     function captureTabInEditor(e) {
       // Tab Key
       if(e.keyCode === 9) {
@@ -194,121 +358,158 @@ function SimulatorWidget(node) {
       debugOff: debugOff,
       toggleMonitor: toggleMonitor,
       showNotes: showNotes,
+      highlightLine: highlightLine,
       captureTabInEditor: captureTabInEditor
     };
   }
 
 
   function Display() {
-    var displayArray = [];
-    var palette = [
-      "#000000", "#ff0000", "#00ff00", "#ffff00", //black,red,green,yellow
-      "#0000ff", "#ff00ff", "#00ffff", "#ffffff"  //blue,magenta,cyan,white
+    var paletteRGB = [
+      [0x00, 0x00, 0x00], // 0: black
+      [0xff, 0x00, 0x00], // 1: red
+      [0x00, 0xff, 0x00], // 2: green
+      [0xff, 0xff, 0x00], // 3: yellow
+      [0x00, 0x00, 0xff], // 4: blue
+      [0xff, 0x00, 0xff], // 5: magenta
+      [0x00, 0xff, 0xff], // 6: cyan
+      [0xff, 0xff, 0xff]  // 7: white
     ];
 
     var ctx;
-    var width;
-    var height;
-    var pixelSize;
-    var numX = 32;
-    var numY = 32;
-    var coulInk=0;
-    var coulPaper=7;
+    var imgData;
+    var buf32;
+    var width = 240;
+    var height = 224;
+    var pattr = 0;
+    var blinkCounter = 0;
+    var dirty = true;
 
     function initialize() {
       var canvas = $node.find('.screen')[0];
       width = canvas.width;
       height = canvas.height;
-      //pixelSize = width / numX;
-      pixelSize = 1;
       ctx = canvas.getContext('2d');
+      imgData = ctx.createImageData(width, height);
+      buf32 = new Uint32Array(imgData.data.buffer);
       reset();
     }
 
     function reset() {
-      //ctx.fillStyle = "white";
-      //ctx.fillRect(0, 0, width, height);      
-      var adBase;
-      var x;
-      for (let ad = 0xbb80; ad < 0xbfe0; ad++) {    
-            adBase=ad-0xbb80;
-            x=adBase%40;
-            if (x===0){
-                memory.set(ad,23);
-                memory.set(ad+1,0);
-            }
-            if (x>1){
-                memory.set(ad,0x20);
-            }
+      pattr = 0;
+      blinkCounter = 0;
+      var adBase, x;
+      for (var ad = 0xbb80; ad < 0xbfe0; ad++) {
+        adBase = ad - 0xbb80;
+        x = adBase % 40;
+        if (x === 0) {
+          memory.set(ad, 23);
+          memory.set(ad + 1, 0);
+        }
+        if (x > 1) {
+          memory.set(ad, 0x20);
+        }
       }
-      memory.set(0xbb80,16);
-      memory.set(0xbb81,7);
-      memory.set(0xbbA4,'C'.charCodeAt());
-      memory.set(0xbbA5,'A'.charCodeAt());
-      memory.set(0xbbA6,'P'.charCodeAt());
-      memory.set(0xbbA7,'S'.charCodeAt());      
-      updatePixel(0xbb80);
+      memory.set(0xbb80, 16);
+      memory.set(0xbb81, 7);
+      memory.set(0xbbA4, 'C'.charCodeAt(0));
+      memory.set(0xbbA5, 'A'.charCodeAt(0));
+      memory.set(0xbbA6, 'P'.charCodeAt(0));
+      memory.set(0xbbA7, 'S'.charCodeAt(0));
+      dirty = true;
+      render(true);
     }
-        
-        function updateChar(posx,posy,car,indexCoul) {
-            ctx.fillStyle = palette[indexCoul];
-            var y = posy*8;
-            var x = posx*6;
 
-            // Loop through each row of the character set for 'A' (ASCII code 65)
-            for (var i = 0; i < 8; i++) {
-                //var rowData = charset[(car-0x20) * 8 + i]; // Get the corresponding row data from the character set
-                var rowData = memory.get((car-0x20) * 8 + i+ 0xb500); // Get the corresponding row data from the character set
+    function render(force) {
+      if (!ctx || (!dirty && !force)) return;
+      dirty = false;
+      blinkCounter = (blinkCounter + 1) & 0x3f;
+      var blinkHide = (blinkCounter & 0x10) !== 0;
+      var curPattr = pattr;
 
-                // Loop through each bit in the row data
-                for (var j = 0; j < 6; j++) {
-                    var pixelValue = (rowData >> (5 - j)) & 1; // Extract the j-th bit value
+      for (var y = 0; y < 224; y++) {
+        var lattr = 0;
+        var fgcol = 7;
+        var bgcol = 0;
+        var rowOffset = y * 240;
 
-                    // Check if the pixel is set (1) and fill the corresponding rectangle
-                    if (pixelValue === 1) {
-                        ctx.fillRect(x * pixelSize, y * pixelSize, pixelSize, pixelSize);
-                    }
-
-                    x++; // Move to the next column
-                }
-                x = posx*6; // Reset x to start from the beginning of the row
-                y++; // Move to the next row
+        for (var x = 0; x < 40; x++) {
+          var ch, pat;
+          if ((curPattr & 0x04) && y < 200) {
+            ch = pat = memory.get(0xa000 + y * 40 + x);
+          } else {
+            var cell = (y >> 3) * 40 + x;
+            ch = memory.get(0xbb80 + cell);
+            var off = ((lattr & 0x02) ? (y >> 1) : y) & 7;
+            var base;
+            if (curPattr & 0x04) {
+              base = (lattr & 0x01) ? 0x9c00 : 0x9800;
+            } else if (lattr & 0x01) {
+              base = 0xb800;
+            } else {
+              base = 0xb400;
             }
+            pat = memory.get(base + ((ch & 0x7f) << 3) + off);
+          }
+
+          if ((ch & 0x60) === 0) {
+            pat = 0x00;
+            switch (ch & 0x18) {
+              case 0x00: fgcol = ch & 7; break;
+              case 0x08: lattr = ch & 7; break;
+              case 0x10: bgcol = ch & 7; break;
+              case 0x18: curPattr = ch & 7; break;
+            }
+          }
+
+          var c_fg = fgcol;
+          var c_bg = bgcol;
+          if (ch & 0x80) {
+            c_fg ^= 0x07;
+            c_bg ^= 0x07;
+          }
+          if ((lattr & 0x04) && blinkHide) {
+            c_fg = c_bg;
+          }
+
+          var fgRGB = paletteRGB[c_fg];
+          var bgRGB = paletteRGB[c_bg];
+          var fg32 = (0xff << 24) | (fgRGB[2] << 16) | (fgRGB[1] << 8) | fgRGB[0];
+          var bg32 = (0xff << 24) | (bgRGB[2] << 16) | (bgRGB[1] << 8) | bgRGB[0];
+
+          var pxBase = rowOffset + x * 6;
+          buf32[pxBase + 0] = (pat & 0x20) ? fg32 : bg32;
+          buf32[pxBase + 1] = (pat & 0x10) ? fg32 : bg32;
+          buf32[pxBase + 2] = (pat & 0x08) ? fg32 : bg32;
+          buf32[pxBase + 3] = (pat & 0x04) ? fg32 : bg32;
+          buf32[pxBase + 4] = (pat & 0x02) ? fg32 : bg32;
+          buf32[pxBase + 5] = (pat & 0x01) ? fg32 : bg32;
         }
-
-        function updatePaper(posx,posy,indexCoul) {
-            ctx.fillStyle = palette[indexCoul];
-            var y = posy*8;
-            var x = posx*6;
-            ctx.fillRect(x * pixelSize, y * pixelSize, 6, 8);
-        }
-
-      
-    function updatePixel(addr) {
-      var code;
-      //bb80 à bfdf
-      var adBase;
-      var x;
-      var y;
-      
-      
-      for (let ad = 0xbb80; ad < 0xbfe0; ad++) {    
-            code=memory.get(ad);
-            adBase=ad-0xbb80;
-            x=adBase%40;
-            y=Math.floor(adBase/40);
-            if (code>=0 && code <=7){
-                coulInk=code;
-            }
-            if (code>=16 && code <=23){
-                coulPaper=code-16;
-            }
-            updatePaper(x,y,coulPaper);
-            if (code>=32 && code <=127){
-                updateChar(x,y,code,coulInk);    
-            }
       }
-                
+
+      pattr = curPattr;
+      ctx.putImageData(imgData, 0, 0);
+
+      var badge = $node.find('.videoModeBadge');
+      if (badge.length) {
+        badge.text((pattr & 0x04) ? 'HIRES (240×200 + 3 Text)' : 'TEXT (40×28)');
+      }
+    }
+
+    function updatePixel(addr) {
+      dirty = true;
+    }
+
+    function markDirty() {
+      dirty = true;
+    }
+
+    function isDirty() {
+      return dirty;
+    }
+
+    function isHires() {
+      return (pattr & 0x04) !== 0;
     }
 
         function downloadTap() {
@@ -336,10 +537,6 @@ function SimulatorWidget(node) {
             tableauConcatene.set(tableauOctets, header.length);
             tableauConcatene.set(uint8Array, header.length + tableauOctets.length);
 
-            // Afficher le résultat
-            //console.log(tableauConcatene);
-
-            
             // Création d'un objet Blob à partir du tableau d'octets
             var blob = new Blob([tableauConcatene], {type: 'application/octet-stream'});
             // Utilisation de window.URL pour créer un objet URL
@@ -348,13 +545,9 @@ function SimulatorWidget(node) {
             var a = document.createElement('a');
             a.href = url;
             a.download = 'fichier.tap';
-            // Ajout de l'élément <a> au DOM
             document.body.appendChild(a);
-            // Clic sur l'élément <a> pour déclencher le téléchargement
             a.click();
-            // Suppression de l'élément <a> du DOM
             document.body.removeChild(a);
-            // Révocation de l'URL pour libérer les ressources
             window.URL.revokeObjectURL(url);
         }
 
@@ -363,6 +556,10 @@ function SimulatorWidget(node) {
       initialize: initialize,
       reset: reset,
       updatePixel: updatePixel,
+      render: render,
+      markDirty: markDirty,
+      isDirty: isDirty,
+      isHires: isHires,
       downloadTap : downloadTap
     };
   }
@@ -371,52 +568,105 @@ function SimulatorWidget(node) {
 
 
   function Memory() {
-    var memArray = new Array(0x10000);
+    var memArray = new Uint8Array(0x10000);
 
-        async function loadBinaryFile(url) {
-            try {
-                const response = await fetch(url);
-                const data = await response.arrayBuffer();
-                const romArray = new Uint8Array(data);
+    function initRomAndCharsets(romArray) {
+      for (var i = 0; i < romArray.length && i < 0x4000; i++) {
+        memArray[i + 0xc000] = romArray[i];
+      }
+      // Copy standard Oric Atmos charset ($FC78..$FF77) to TEXT ($B500) and HIRES ($9900)
+      for (var j = 0; j < 0x300; j++) {
+        var b = memArray[j + 0xfc78];
+        memArray[j + 0xb500] = b;
+        memArray[j + 0x9900] = b;
+      }
+      // Also populate alternate charset regions ($B900 / $9D00) with base glyphs if zero
+      for (var k = 0; k < 0x300; k++) {
+        var b2 = memArray[k + 0xfc78];
+        memArray[k + 0xb900] = b2;
+        memArray[k + 0x9d00] = b2;
+      }
+      // Enable HIRES flag bit 1 in Oric Atmos system variable $02C0
+      memArray[0x02c0] = 0x02;
+      // Initialize Oric Atmos page-2 ROM hook vectors to RTS ($60) / RTI ($40)
+      var rtsHooks = [0x0238, 0x023b, 0x023e, 0x0241, 0x0247, 0x024a, 0x024d];
+      for (var h = 0; h < rtsHooks.length; h++) {
+        memArray[rtsHooks[h]] = 0x60;
+      }
+      memArray[0x0244] = 0x40; // RTI for IRQ vector
+    }
 
-                // Copie le contenu du fichier binaire dans memArray
-                for (let i = 0; i < romArray.length; i++) {
-                    memArray[i+0xc000] = romArray[i];
-                }
-                //b500 à b800  : 300  fc78 goto b500  / ff70 goto b7f8  
-                //b900 à bb00  : 
-                
-                for (let i = 0; i < 0x300; i++) {
-                    memArray[i+0xb500] = memArray[i+0xfc78];
-                }
-                //init text memory
-                
-                //ajouter charset 2
-                console.log("Fichier binaire chargé avec succès dans memArray.");
-            } catch (error) {
-                console.error("Erreur lors du chargement du fichier binaire :", error);
-            }
+    function loadEmbeddedRom() {
+      if (typeof ORIC_ATMOS_ROM_B64 === 'string') {
+        var binStr = atob(ORIC_ATMOS_ROM_B64);
+        var romArray = new Uint8Array(binStr.length);
+        for (var i = 0; i < binStr.length; i++) {
+          romArray[i] = binStr.charCodeAt(i);
         }
-        loadBinaryFile('basic11b.rom');
+        initRomAndCharsets(romArray);
+      }
+    }
 
+    async function loadBinaryFile(url) {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) return;
+        const data = await response.arrayBuffer();
+        const romArray = new Uint8Array(data);
+        initRomAndCharsets(romArray);
+        display.markDirty();
+        display.render(true);
+      } catch (error) {
+        // Fallback to embedded ROM already loaded
+      }
+    }
+
+    loadEmbeddedRom();
+    loadBinaryFile('basic11b.rom');
+
+    function reloadCharsetsIfNeeded() {
+      initRomAndCharsets(memArray.subarray(0xc000, 0x10000));
+    }
 
     function set(addr, val) {
-      return memArray[addr] = val;
+      addr &= 0xffff;
+      memArray[addr] = val & 0xff;
+      return memArray[addr];
     }
 
     function get(addr) {
+      addr &= 0xffff;
+      if (acia && addr >= 0x031c && addr <= 0x031f) {
+        return acia.read(addr & 3);
+      }
+      if ((addr & 0xff00) === 0x0300 && via) {
+        return via.read(addr & 0x0f);
+      }
       return memArray[addr];
     }
 
     function getWord(addr) {
-      return get(addr) + (get(addr + 1) << 8);
+      return get(addr) + (get((addr + 1) & 0xffff) << 8);
     }
 
     // Poke a byte, don't touch any registers
     function storeByte(addr, value) {
-      set(addr, value & 0xff);
-      if ((addr >= 0xBB80) && (addr <= 0xBFDF)) {
-        display.updatePixel(addr);
+      addr &= 0xffff;
+      value &= 0xff;
+      if (addr >= 0xc000) {
+        return; // ROM is read-only
+      }
+      if (acia && addr >= 0x031c && addr <= 0x031f) {
+        acia.write(addr & 3, value);
+        return;
+      }
+      if ((addr & 0xff00) === 0x0300 && via) {
+        via.write(addr & 0x0f, value);
+        return;
+      }
+      memArray[addr] = value;
+      if ((addr >= 0x9800) && (addr <= 0xbfdf)) {
+        display.markDirty();
       }
     }
     
@@ -457,7 +707,8 @@ function SimulatorWidget(node) {
       storeByte: storeByte,
       storeKeypress: storeKeypress,
       format: format,
-      getSource: getSource
+      getSource: getSource,
+      reloadCharsetsIfNeeded: reloadCharsetsIfNeeded
     };
   }
 
@@ -1031,7 +1282,6 @@ function SimulatorWidget(node) {
 
       i58: function () {
         regP &= ~0x04;
-        throw new Error("Interrupts not implemented");
         //CLI
       },
 
@@ -1166,7 +1416,6 @@ function SimulatorWidget(node) {
 
       i78: function () {
         regP |= 0x04;
-        throw new Error("Interrupts not implemented");
         //SEI
       },
 
@@ -1694,6 +1943,29 @@ function SimulatorWidget(node) {
       return popByte() + (popByte() << 8);
     }
 
+    var OP_CYCLES = [
+      7,6,2,8,3,3,5,5,3,2,2,2,4,4,6,6, 2,5,2,8,4,4,6,6,2,4,2,7,4,4,7,7,
+      6,6,2,8,3,3,5,5,4,2,2,2,4,4,6,6, 2,5,2,8,4,4,6,6,2,4,2,7,4,4,7,7,
+      6,6,2,8,3,3,5,5,3,2,2,2,3,4,6,6, 2,5,2,8,4,4,6,6,2,4,2,7,4,4,7,7,
+      6,6,2,8,3,3,5,5,4,2,2,2,5,4,6,6, 2,5,2,8,4,4,6,6,2,4,2,7,4,4,7,7,
+      2,6,2,6,3,3,3,3,2,2,2,2,4,4,4,4, 2,6,2,6,4,4,4,4,2,5,2,5,5,5,5,5,
+      2,6,2,6,3,3,3,3,2,2,2,2,4,4,4,4, 2,5,2,5,4,4,4,4,2,4,2,4,4,4,4,4,
+      2,6,2,8,3,3,5,5,2,2,2,2,4,4,6,6, 2,5,2,8,4,4,6,6,2,4,2,7,4,4,7,7,
+      2,6,2,8,3,3,5,5,2,2,2,2,4,4,6,6, 2,5,2,8,4,4,6,6,2,4,2,7,4,4,7,7
+    ];
+    var simSpeed = '1mhz';
+    var lastRunTime = 0;
+
+    function setSpeed(spd) {
+      simSpeed = spd || '1mhz';
+    }
+
+    function rewindPC() {
+      regPC = 0x600;
+      regSP = 0xff;
+      updateDebugInfo();
+    }
+
     // Executes the assembled code
     function runBinary() {
       if (codeRunning) {
@@ -1701,26 +1973,45 @@ function SimulatorWidget(node) {
         stop();
         ui.stop();
       } else {
+        if (psg) psg.initAudio();
+        if (regPC < 0x600 || regPC === 0) {
+          regPC = 0x600;
+          regSP = 0xff;
+        }
         ui.play();
         codeRunning = true;
+        lastRunTime = performance.now();
         executeId = setInterval(multiExecute, 15);
       }
     }
 
     function multiExecute() {
       if (!debug) {
-        // use a prime number of iterations to avoid aliasing effects
-
-        for (var w = 0; w < 97; w++) {
-          execute();
+        if (simSpeed === 'slow') {
+          for (var w = 0; w < 97; w++) {
+            if (!codeRunning) break;
+            execute();
+          }
+        } else {
+          // Exact wall-clock 1.00 MHz Oric clock (1000 cycles/ms, capped at 40ms)
+          var now = performance.now();
+          var dt = Math.min(Math.max(now - lastRunTime, 0), 40);
+          lastRunTime = now;
+          var budget = Math.floor(dt * 1000);
+          while (budget > 0 && codeRunning) {
+            budget -= execute();
+          }
         }
       }
+      display.render(false);
       updateDebugInfo();
     }
 
 
     function executeNextInstruction() {
-      var instructionName = popByte().toString(16).toLowerCase();
+      var opcode = popByte();
+      var cycles = OP_CYCLES[opcode] || 2;
+      var instructionName = opcode.toString(16).toLowerCase();
       if (instructionName.length === 1) {
         instructionName = '0' + instructionName;
       }
@@ -1731,20 +2022,42 @@ function SimulatorWidget(node) {
       } else {
         instructions.ierr();
       }
+      return cycles;
     }
 
     // Executes one instruction. This is the main part of the CPU simulator.
     function execute(debugging) {
-      if (!codeRunning && !debugging) { return; }
+      if (!codeRunning && !debugging) { return 0; }
 
       setRandomByte();
-      executeNextInstruction();
+      var cycles = executeNextInstruction();
+
+      if (via) {
+        via.clock(cycles);
+      }
+      if (acia) {
+        acia.clock(cycles);
+      }
+      if (((via && via.irqPending()) || (acia && acia.irqPending())) && (regP & 0x04) === 0 && codeRunning) {
+        stackPush((regPC >> 8) & 0xff);
+        stackPush(regPC & 0xff);
+        stackPush((regP & 0xef) | 0x20);
+        regP |= 0x04;
+        regPC = memory.getWord(0xfffe);
+        cycles += 7;
+        if (via) via.clock(7);
+        if (acia) acia.clock(7);
+      }
+      if (psg) {
+        psg.stepCycles(cycles);
+      }
 
       if ((regPC === 0) || (!codeRunning && !debugging)) {
         stop();
         message("Program end at PC=$" + addr2hex(regPC - 1));
         ui.stop();
       }
+      return cycles;
     }
 
     function setRandomByte() {
@@ -1791,21 +2104,111 @@ function SimulatorWidget(node) {
 
     // Execute one instruction and print values
     function debugExec() {
-      //if (codeRunning) {
-        execute(true);
-      //}
+      execute(true);
+      display.render(true);
       updateDebugInfo();
     }
 
+    // Step Over: if current instruction is JSR ($20), run until return address
+    function stepOver() {
+      var op = memory.get(regPC) & 0xff;
+      if (op !== 0x20) {
+        debugExec();
+        return;
+      }
+      var returnPC = (regPC + 3) & 0xffff;
+      var maxCycles = 2000000;
+      var total = 0;
+      while (total < maxCycles) {
+        total += execute(true);
+        if (regPC === returnPC || regPC === 0) {
+          break;
+        }
+      }
+      display.render(true);
+      updateDebugInfo();
+    }
+
+    var DIS_TABLE = {
+      0x00:['BRK','imp'],0x01:['ORA','inx'],0x05:['ORA','zp'],0x06:['ASL','zp'],0x08:['PHP','imp'],0x09:['ORA','imm'],0x0A:['ASL','acc'],0x0D:['ORA','abs'],0x0E:['ASL','abs'],
+      0x10:['BPL','rel'],0x11:['ORA','iny'],0x15:['ORA','zpx'],0x16:['ASL','zpx'],0x18:['CLC','imp'],0x19:['ORA','aby'],0x1D:['ORA','abx'],0x1E:['ASL','abx'],
+      0x20:['JSR','abs'],0x21:['AND','inx'],0x24:['BIT','zp'],0x25:['AND','zp'],0x26:['ROL','zp'],0x28:['PLP','imp'],0x29:['AND','imm'],0x2A:['ROL','acc'],0x2C:['BIT','abs'],0x2D:['AND','abs'],0x2E:['ROL','abs'],
+      0x30:['BMI','rel'],0x31:['AND','iny'],0x35:['AND','zpx'],0x36:['ROL','zpx'],0x38:['SEC','imp'],0x39:['AND','aby'],0x3D:['AND','abx'],0x3E:['ROL','abx'],
+      0x40:['RTI','imp'],0x41:['EOR','inx'],0x45:['EOR','zp'],0x46:['LSR','zp'],0x48:['PHA','imp'],0x49:['EOR','imm'],0x4A:['LSR','acc'],0x4C:['JMP','abs'],0x4D:['EOR','abs'],0x4E:['LSR','abs'],
+      0x50:['BVC','rel'],0x51:['EOR','iny'],0x55:['EOR','zpx'],0x56:['LSR','zpx'],0x58:['CLI','imp'],0x59:['EOR','aby'],0x5D:['EOR','abx'],0x5E:['LSR','abx'],
+      0x60:['RTS','imp'],0x61:['ADC','inx'],0x65:['ADC','zp'],0x66:['ROR','zp'],0x68:['PLA','imp'],0x69:['ADC','imm'],0x6A:['ROR','acc'],0x6C:['JMP','ind'],0x6D:['ADC','abs'],0x6E:['ROR','abs'],
+      0x70:['BVS','rel'],0x71:['ADC','iny'],0x75:['ADC','zpx'],0x76:['ROR','zpx'],0x78:['SEI','imp'],0x79:['ADC','aby'],0x7D:['ADC','abx'],0x7E:['ROR','abx'],
+      0x81:['STA','inx'],0x84:['STY','zp'],0x85:['STA','zp'],0x86:['STX','zp'],0x88:['DEY','imp'],0x8A:['TXA','imp'],0x8C:['STY','abs'],0x8D:['STA','abs'],0x8E:['STX','abs'],
+      0x90:['BCC','rel'],0x91:['STA','iny'],0x94:['STY','zpx'],0x95:['STA','zpx'],0x96:['STX','zpy'],0x98:['TYA','imp'],0x99:['STA','aby'],0x9A:['TXS','imp'],0x9D:['STA','abx'],
+      0xA0:['LDY','imm'],0xA1:['LDA','inx'],0xA2:['LDX','imm'],0xA4:['LDY','zp'],0xA5:['LDA','zp'],0xA6:['LDX','zp'],0xA8:['TAY','imp'],0xA9:['LDA','imm'],0xAA:['TAX','imp'],0xAC:['LDY','abs'],0xAD:['LDA','abs'],0xAE:['LDX','abs'],
+      0xB0:['BCS','rel'],0xB1:['LDA','iny'],0xB4:['LDY','zpx'],0xB5:['LDA','zpx'],0xB6:['LDX','zpy'],0xB8:['CLV','imp'],0xB9:['LDA','aby'],0xBA:['TSX','imp'],0xBC:['LDY','abx'],0xBD:['LDA','abx'],0xBE:['LDX','aby'],
+      0xC0:['CPY','imm'],0xC1:['CMP','inx'],0xC4:['CPY','zp'],0xC5:['CMP','zp'],0xC6:['DEC','zp'],0xC8:['INY','imp'],0xC9:['CMP','imm'],0xCA:['DEX','imp'],0xCC:['CPY','abs'],0xCD:['CMP','abs'],0xCE:['DEC','abs'],
+      0xD0:['BNE','rel'],0xD1:['CMP','iny'],0xD5:['CMP','zpx'],0xD6:['DEC','zpx'],0xD8:['CLD','imp'],0xD9:['CMP','aby'],0xDD:['CMP','abx'],0xDE:['DEC','abx'],
+      0xE0:['CPX','imm'],0xE1:['SBC','inx'],0xE4:['CPX','zp'],0xE5:['SBC','zp'],0xE6:['INC','zp'],0xE8:['INX','imp'],0xE9:['SBC','imm'],0xEA:['NOP','imp'],0xEC:['CPX','abs'],0xED:['SBC','abs'],0xEE:['INC','abs'],
+      0xF0:['BEQ','rel'],0xF1:['SBC','iny'],0xF5:['SBC','zpx'],0xF6:['INC','zpx'],0xF8:['SED','imp'],0xF9:['SBC','aby'],0xFD:['SBC','abx'],0xFE:['INC','abx']
+    };
+
+    function disassembleAt(pc) {
+      var op = memory.get(pc) & 0xff;
+      var info = DIS_TABLE[op];
+      if (!info) return '$' + addr2hex(pc) + ': ??? ($' + num2hex(op) + ')';
+      var mn = info[0], m = info[1];
+      var b1 = memory.get((pc + 1) & 0xffff) & 0xff;
+      var b2 = memory.get((pc + 2) & 0xffff) & 0xff;
+      var arg = '';
+      if (m === 'acc') arg = 'A';
+      else if (m === 'imm') arg = '#$' + num2hex(b1);
+      else if (m === 'zp') arg = '$' + num2hex(b1);
+      else if (m === 'zpx') arg = '$' + num2hex(b1) + ',X';
+      else if (m === 'zpy') arg = '$' + num2hex(b1) + ',Y';
+      else if (m === 'inx') arg = '($' + num2hex(b1) + ',X)';
+      else if (m === 'iny') arg = '($' + num2hex(b1) + '),Y';
+      else if (m === 'rel') {
+        var rel = (b1 < 0x80) ? b1 : (b1 - 256);
+        arg = '$' + addr2hex((pc + 2 + rel) & 0xffff);
+      }
+      else if (m === 'abs') arg = '$' + addr2hex(b1 | (b2 << 8));
+      else if (m === 'abx') arg = '$' + addr2hex(b1 | (b2 << 8)) + ',X';
+      else if (m === 'aby') arg = '$' + addr2hex(b1 | (b2 << 8)) + ',Y';
+      else if (m === 'ind') arg = '($' + addr2hex(b1 | (b2 << 8)) + ')';
+      return '$' + addr2hex(pc) + ': <strong>' + mn + ' ' + arg + '</strong>';
+    }
+
     function updateDebugInfo() {
-      var html = "A=$" + num2hex(regA) + " X=$" + num2hex(regX) + " Y=$" + num2hex(regY) + "<br />";
-      html += "SP=$" + num2hex(regSP) + " PC=$" + addr2hex(regPC);
-      html += "<br />";
-      html += "NV-BDIZC<br />";
-      for (var i = 7; i >=0; i--) {
-        html += regP >> i & 1;
+      var html = '<div class="dbg-regs">' +
+        '<span><b>A</b> $' + num2hex(regA) + '</span>' +
+        '<span><b>X</b> $' + num2hex(regX) + '</span>' +
+        '<span><b>Y</b> $' + num2hex(regY) + '</span>' +
+        '<span><b>SP</b> $' + num2hex(regSP) + '</span>' +
+        '<span class="dbg-pc"><b>PC</b> $' + addr2hex(regPC) + '</span>' +
+        '</div>';
+
+      html += '<div class="dbg-instr">&#9654; ' + disassembleAt(regPC) + '</div>';
+
+      var flagNames = ['N', 'V', '-', 'B', 'D', 'I', 'Z', 'C'];
+      html += '<div class="dbg-flags">';
+      for (var i = 7; i >= 0; i--) {
+        var bit = (regP >> i) & 1;
+        var fn = flagNames[7 - i];
+        html += '<span class="dbg-flag ' + (bit ? 'on' : 'off') + '">' + fn + ':' + bit + '</span>';
+      }
+      html += '</div>';
+
+      if (via) {
+        var vs = via.getState();
+        html += '<div class="dbg-hw">' +
+          '<span><b>VIA</b> PCR=$' + num2hex(vs.pcr) + ' IFR=$' + num2hex(vs.ifr) + '</span>' +
+          '<span><b>AY</b> R=' + vs.ayCreg + ' ORA=$' + num2hex(vs.ora) + '</span>' +
+          '</div>';
       }
       $node.find('.minidebugger').html(html);
+      if (typeof ui.highlightLine === 'function') {
+        if (debug || !codeRunning) {
+          ui.highlightLine(assembler.getLineForPC(regPC));
+        } else {
+          ui.highlightLine(-1);
+        }
+      }
       updateMonitor();
     }
 
@@ -1814,7 +2217,7 @@ function SimulatorWidget(node) {
       var inp = prompt("Enter address or label", "");
       var addr = 0;
       if (labels.find(inp)) {
-        addr = labels.getPC(inp);
+        addr = parseInt(labels.getPC(inp), 10);
       } else {
         if (inp.match(/^0x[0-9a-f]{1,4}$/i)) {
           inp = inp.replace(/^0x/, "");
@@ -1846,10 +2249,14 @@ function SimulatorWidget(node) {
 
     // reset() - Reset CPU and memory.
     function reset() {
-      display.reset();
-      for (var i = 0; i < 0x600; i++) { // clear ZP, stack and screen
+      for (var i = 0; i < 0x600; i++) { // clear ZP, stack and system vars
         memory.set(i, 0x00);
       }
+      memory.reloadCharsetsIfNeeded();
+      if (via) via.reset();
+      if (acia) acia.reset();
+      if (psg) psg.reset();
+      display.reset();
       regA = regX = regY = 0;
       regPC = 0x600;
       regSP = 0xff;
@@ -1860,6 +2267,7 @@ function SimulatorWidget(node) {
     function stop() {
       codeRunning = false;
       clearInterval(executeId);
+      display.render(true);
       message("\nStopped\n");
     }
 
@@ -1872,11 +2280,14 @@ function SimulatorWidget(node) {
       enableDebugger: enableDebugger,
       stopDebugger: stopDebugger,
       debugExec: debugExec,
+      stepOver: stepOver,
       gotoAddr: gotoAddr,
       reset: reset,
+      rewindPC: rewindPC,
       stop: stop,
       toggleMonitor: toggleMonitor,
-      handleMonitorRangeChange: handleMonitorRangeChange
+      handleMonitorRangeChange: handleMonitorRangeChange,
+      setSpeed: setSpeed
     };
   }
 
@@ -1989,6 +2400,7 @@ function SimulatorWidget(node) {
     var codeLen;
     var codeAssembledOK = false;
     var wasOutOfRangeBranch = false;
+    var pcToLine = {};
 
     var Opcodes = [
       /* Name, Imm,  ZP,   ZPX,  ZPY,  ABS, ABSX, ABSY,  IND, INDX, INDY, SNGL, BRA */
@@ -2064,6 +2476,9 @@ function SimulatorWidget(node) {
       $node.find('.messages code').empty();
 
       var code = $node.find('.code').val();
+      if (typeof OSDKCompat !== 'undefined' && OSDKCompat.preprocessOSDK) {
+        code = OSDKCompat.preprocessOSDK(code);
+      }
       code += "\n\n";
       var lines = code.split("\n");
       codeAssembledOK = true;
@@ -2082,10 +2497,15 @@ function SimulatorWidget(node) {
       message("Assembling code ...");
       
       codeLen = 0;
+      pcToLine = {};
       for (var i = 0; i < lines.length; i++) {
+        var lineStartPC = defaultCodePC;
         if (!assembleLine(lines[i], i, symbols)) {
           codeAssembledOK = false;
           break;
+        }
+        if (defaultCodePC > lineStartPC) {
+          pcToLine[lineStartPC] = i;
         }
       }
 
@@ -2808,7 +3228,13 @@ function SimulatorWidget(node) {
       },
       hexdump: hexdump,
       disassemble: disassemble,
-      getCodeLen : getCodeLen
+      getCodeLen : getCodeLen,
+      getLineForPC: function (pc) {
+        return (pcToLine[pc] !== undefined) ? pcToLine[pc] : -1;
+      },
+      clearLineMap: function () {
+        pcToLine = {};
+      }
     };
   }
 

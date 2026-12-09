@@ -4,7 +4,7 @@
         <meta charset="UTF-8">
         <link href="bootstrap.min.css" rel="stylesheet" />
         <link href="style.css" rel="stylesheet" type="text/css" />
-        <title>6502 assembler/ Oric text simulator</title>
+        <title>6502 assembler / Oric Atmos simulator (TEXT, HIRES, VIA, AY-3-8910)</title>
     </head>
     <body>
         <div class="container-fluid h-100 d-flex flex-column">
@@ -12,33 +12,57 @@
                 <div class="navbar-brand"><img style="height: 40px; padding-right: 15px;" src="images/avatar.jpg"></div>
                 <div class="navbar-brand mr-auto d-none d-xl-block">6502 Oric Assembler</div>
                 <div class="navbar-brand mr-auto d-none d-sm-block d-xl-none">6502 Oric Assembler</div>
-                <a href="http://thespider.oric.org/oric_hires_colour.html"> Oric attributes &emsp13;</a> 
-                <a href="https://osdk.org/index.php?page=articles&ref=ART9"> Oric graphics &emsp13;</a> 
-                <a href="https://www.masswerk.at/6502/6502_instruction_set.html"> Instruction set &emsp13;</a> 
-                <a href="http://www.6502.org/tutorials/6502opcodes.html"> Op Codes &emsp13;</a> 
-                <a href="https://github.com/DJChloe/taptap/blob/master/Tape%20format%20documentation/Oric%20tap%20file%20format.pdf"> Tap format &emsp13;</a>
+                <a href="http://thespider.oric.org/oric_hires_colour.html" target="_blank"> Oric attributes &emsp13;</a>
+                <a href="https://osdk.org/index.php?page=articles&ref=ART9" target="_blank"> Oric graphics &emsp13;</a>
+                <a href="https://www.masswerk.at/6502/6502_instruction_set.html" target="_blank"> Instruction set &emsp13;</a>
+                <a href="http://www.6502.org/tutorials/6502opcodes.html" target="_blank"> Op Codes &emsp13;</a>
+                <a href="https://github.com/DJChloe/taptap/blob/master/Tape%20format%20documentation/Oric%20tap%20file%20format.pdf" target="_blank"> Tap format &emsp13;</a>
             </nav>
-        </div>				
+        </div>
+
         <div class="widget">
             <div class="buttons">
-                <input type="button" value="Assembler" class="assembleButton btn btn-primary" />
-                <input type="button" value="Démarrer" class="runButton btn btn-primary" />
-                <input type="button" value="Réinitialiser" class="resetButton btn btn-secondary" />
-                <input type="button" value="Hexdump" class="hexdumpButton  btn btn-secondary" />
-                <input type="button" value="Désassembler" class="disassembleButton btn btn-secondary" />
-                <input type="button" value="Notes" class="notesButton btn btn-secondary" />
+                <input type="button" value="Assembler" class="assembleButton btn btn-primary btn-sm" />
+                <input type="button" value="Démarrer" class="runButton btn btn-success btn-sm" />
+                <input type="button" value="Réinitialiser" class="resetButton btn btn-secondary btn-sm" />
+                <input type="button" value="Hexdump" class="hexdumpButton btn btn-secondary btn-sm" />
+                <input type="button" value="Désassembler" class="disassembleButton btn btn-secondary btn-sm" />
+
+                <div class="audio-controls">
+                    <label><input type="checkbox" class="muteAudio" /> Muet</label>
+                    <label>Vol: <input type="range" class="audioVolume" min="0" max="100" value="50" style="width:70px;vertical-align:middle;" /></label>
+                    <label>Vitesse:
+                        <select class="simSpeed">
+                            <option value="1mhz" selected>1 MHz (Réel)</option>
+                            <option value="slow">Lent (Pas rapide)</option>
+                        </select>
+                    </label>
+                </div>
             </div>
 
-            <textarea spellcheck="false" class="code">
-LDX #$00 
+            <div class="workspace-tabs">
+                <button type="button" class="tab-btn active" data-tab="tab-asm">Éditeur ASM &amp; Simulateur</button>
+                <button type="button" class="tab-btn" data-tab="tab-examples">Exemples ASM</button>
+                <button type="button" class="tab-btn" data-tab="tab-notes">Notes</button>
+            </div>
+
+            <div id="tab-asm" class="tab-panel active">
+                <div class="editor-layout">
+                    <div class="editor-left">
+                        <div class="code-wrapper">
+                            <div class="code-gutter"><div class="code-gutter-inner">1</div></div>
+                            <div class="code-editor-area">
+                                <div class="code-backdrop"><div class="code-highlights"></div></div>
+                                <textarea spellcheck="false" class="code">
+LDX #$00
 loop:
-    LDA #20 
+    LDA #20
     STA $BBD0,X
     INX
-    LDA #21 
+    LDA #21
     STA $BBD0,X
     INX
-    CPX #$28 
+    CPX #$28
     BNE loop
 LDA #18
 STA $BBF8
@@ -53,145 +77,259 @@ STA $BBFC
 LDA #$43
 STA $BBFD
 RTS
-            </textarea>
-            <br>
-            <canvas class="screen" width="240" height="224"></canvas>
+                        </textarea>
+                            </div>
+                        </div>
 
-            <div class="debugger">
-                <input type="checkbox" class="debug" name="debug" />
-                <label for="debug">Debugger</label>
-                <div class="minidebugger"></div>
-                <div class="buttons">
-                    <input type="button" value="Step" class="stepButton" />
-                    <input type="button" value="Jump to ..." class="gotoButton" />
-                    <br> <br>
-                    <input type="button" value="TAP file download" class="downloadButton" />
+                        <div class="monitorControls">
+                            <label for="monitoring">Monitor</label>
+                            <input type="checkbox" class="monitoring" name="monitoring" />
+                            <label for="start">Start: $</label>
+                            <input type="text" value="bb80" class="start" name="start" />
+                            <label for="length">Length: $</label>
+                            <input type="text" value="460" class="length" name="length" />
+                        </div>
+                        <div class="monitor"><pre><code></code></pre></div>
+                        <div class="messages"><pre><code></code></pre></div>
+                    </div>
+
+                    <div class="editor-right">
+                        <div class="screen-frame">
+                            <canvas class="screen" width="240" height="224"></canvas>
+                            <div class="videoModeBadge">TEXT (40×28)</div>
+                        </div>
+
+                        <div class="debugger">
+                            <input type="checkbox" class="debug" name="debug" />
+                            <label for="debug">Debugger (Pas à pas)</label>
+                            <div class="minidebugger"></div>
+                            <div class="buttons">
+                                <input type="button" value="Step Into (F7)" class="stepButton btn btn-sm btn-outline-primary" />
+                                <input type="button" value="Step Over (F8)" class="stepOverButton btn btn-sm btn-outline-success" />
+                                <input type="button" value="Jump to ..." class="gotoButton btn btn-sm btn-outline-secondary" />
+                                <input type="button" value="TAP file download" class="downloadButton btn btn-sm btn-outline-dark" />
+                            </div>
+                        </div>
+
+                        <div class="acia-panel">
+                            <div class="acia-header">
+                                <strong>Console Série ACIA 6551 ($031C-$031F)</strong>
+                                <label><input type="checkbox" class="aciaHexMode" /> Mode Hexa</label>
+                                <button type="button" class="aciaClearBtn btn btn-sm btn-outline-secondary">Effacer</button>
+                            </div>
+                            <pre class="aciaOutput"></pre>
+                            <div class="acia-input-row">
+                                <input type="text" class="aciaInput" placeholder="Texte vers Oric (ou Hex si coché)..." />
+                                <label style="margin:0;font-size:11px;"><input type="checkbox" class="aciaSendCr" checked /> +CR</label>
+                                <button type="button" class="aciaSendBtn btn btn-sm btn-primary">Envoyer</button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            <div class="monitorControls">
-                <label for="monitoring">Monitor</label>
-                <input type="checkbox" class="monitoring" name="monitoring" />
-
-                <label for="start">Start: $</label>
-                <input type="text" value="bb80" class="start" name="start" />
-                <label for="length">Length: $</label>
-                <input type="text" value="460" class="length" name="length" />
+            <div id="tab-examples" class="tab-panel">
+                <p>Sélectionnez un exemple ci-dessous pour le <strong>copier-coller</strong> ou le <strong>charger directement</strong> dans l'éditeur ASM, puis cliquez sur <em>Assembler</em> et <em>Démarrer</em>.</p>
+                <div id="examplesContainer"></div>
             </div>
-            <div class="monitor"><pre><code></code></pre></div>
-      <div class="messages"><pre><code></code></pre></div>
 
-      <div class="notes" style="display: none">Notes:
+            <div id="tab-notes" class="tab-panel">
+                <pre class="notes-panel">Notes ULA Oric Atmos &amp; Assembleur OSDK/XA:
 
-Change Ink (foreground) color (supported)
-0		Change INK to BLACK	
-1		Change INK to RED	
-2		Change INK to GREEN	
-3		Change INK to YELLOW	
-4		Change INK to BLUE	
-5		Change INK to MAGENTA	
-6		Change INK to CYAN	
-7		Change INK to WHITE	
+=== 1. Attributs ULA (TEXT $BB80-$BFDF &amp; HIRES $A000-$BF3F) ===
+INK (avant-plan)   : 0=NOIR, 1=ROUGE, 2=VERT, 3=JAUNE, 4=BLEU, 5=MAGENTA, 6=CYAN, 7=BLANC
+Modificateurs TEXT : 8=Std, 9=Alt, 10=Double Std, 11=Double Alt, 12..15=Clignotant
+PAPER (arrière-plan): 16..23 ($10..$17) mêmes couleurs que INK (0..7 + 16)
+Mode vidéo         : $18..$1B = TEXT (40x28) | $1C..$1F = HIRES (240x200 + 3 lignes texte $BF68-$BFDF)
+Bit 7 ($80)        : Inversion vidéo (INK &lt;-&gt; PAPER)
 
-Character Set modifier	(not supported)
-8		Use Standard Charset	
-9		Use Alternate Charset	
-10		Use Double Size Standard Charset	
-11		Use Double Size Alternate Charset	
-12		Use Blinking Standard Charset	
-13		Use Blinking Alternate Charset	
-14		Use Double Size Blinking Standard Charset	
-15		Use Double Size Blinking Alternate Charset	
+=== 2. VIA 6522 ($0300-$030F), PSG AY-3-8910 &amp; ACIA 6551 ($031C-$031F) ===
+VIA 6522  : $0300=IORB, $0301=IORA, $0302=DDRB, $0303=DDRA, $030C=PCR, $030D=IFR, $030E=IER, $030F=IORA2
+ACIA 6551 : $031C=RX/TX DATA, $031D=STATUS (bit4=TXEmpty, bit3=RXFull), $031E=COMMAND, $031F=CONTROL
+Routines ROM Atmos :
+  JSR $EC33 = HIRES | JSR $EC21 = TEXT | JSR $CCCE = CLS
+  JSR $FA9F = ZAP   | JSR $FAB5 = SHOOT | JSR $FACB = EXPLODE | JSR $FAE1 = PING
 
-Change Paper (background) color (supported)	
-16=$10		Change PAPER to BLACK	
-17=$11		Change PAPER to RED	
-18=$12		Change PAPER to GREEN	
-19=$13		Change PAPER to YELLOW	
-20=$14		Change PAPER to BLUE	
-21=$15		Change PAPER to MAGENTA	
-22=$16		Change PAPER to CYAN	
-23=$17		Change PAPER to WHITE
-    </div>
+=== 3. Débogueur Pas à Pas ===
+  - Step Into (F7) : exécute une instruction (entre dans les JSR).
+  - Step Over (F8) : exécute un JSR complet d'un seul coup sans entrer dedans.
+  - Surlignage fluo : suit la ligne du PC courant dans l'éditeur (verrouillé au défilement).
 
- <br><br>
- 
- 
-<h2>Convertisseur Décimal-Hexadécimal</h2>
-    
-    <label for="decimalInput">Décimal: </label>
-    <input type="text" id="decimalInput">
-    <button onclick="decimalToHex()">Convertir en Hexadécimal</button>
-    <br>
-    <label for="hexInput">Hexadécimal: </label>
-    <input type="text" id="hexInput">
-    <button onclick="hexToDecimal()">Convertir en Décimal</button>
-<br>
-<img src="images/6502_archi.jpg" alt="6502 archi" style="width: 90%;" />
-<br>
-<img src="images/6502_system.png" alt="6502 system" style="width: 90%;" />
-<br>
+=== 4. Compatibilité Assembleur OSDK / XA ===
+- Commentaires        : ';' ou '//' en fin de ligne ou ligne complète.
+- Préprocesseur C     : #define NOM VALEUR (avec expressions), #ifdef / #ifndef / #else / #endif.
+- Labels              : avec ou sans ':' final (ex: '_main', 'loop' ou 'loop:').
+- Blocs locaux        : '.(' et '.)' créent une portée locale pour les labels internes.
+- Portées de labels   :
+    +label   : force un label dans '.(' / '.)' à être visible globalement.
+    &amp;label   : remonte le label d'un niveau de bloc ('&amp;&amp;' pour 2 niveaux).
+    @label   : label local rattaché à la routine courante.
+    :        : label anonyme, référencé par ':+' (suivant) ou ':-' (précédent).
+- Sections &amp; Origine  : '.zero' (page zéro $0050), '.text' (code $0600), '.data', '*=expr'.
+- Données &amp; Binaires  :
+    .byt / .byte / DCB  : octets ou chaînes (ex: .byt $20, $10, 65)
+    .word               : mots 16 bits little-endian
+    .asc "texte", 0     : chaîne ASCII suivie d'octets
+    .dsb count[, val]   : réserve 'count' octets (remplis avec 'val', 0 par défaut)
+    .bin off, len, "fic": inclut une tranche d'un fichier binaire embarqué (ex: picture.bin)
+- Opérateurs &amp; Expr.  : '&lt;expr' (octet bas), '&gt;expr' (octet haut), +, -, *, /, parenthèses
+                        (ex: LDA #&lt;message, STA read+1, CPX #End-Start, STA $BB80+2+1*40).</pre>
+            </div>
 
-    <script>
-        function decimalToHex() {
-            const decimalInput = document.getElementById("decimalInput");
-            const hexInput = document.getElementById("hexInput");
-            const decimalValue = parseInt(decimalInput.value);
-            const hexValue = decimalValue.toString(16).toUpperCase();
-            hexInput.value = hexValue;
-        }
+            <hr class="section-divider" />
+            <div class="ref-section">
+                <div class="ref-card converter-card">
+                    <h4>Convertisseur Décimal ↔ Hexadécimal ↔ Binaire</h4>
+                    <div class="conv-grid">
+                        <div class="conv-field">
+                            <label for="decimalInput">Décimal (0–65535)</label>
+                            <input type="text" id="decimalInput" placeholder="ex: 48000" oninput="syncFromDec()" />
+                        </div>
+                        <div class="conv-field">
+                            <label for="hexInput">Hexadécimal ($ / 0x)</label>
+                            <input type="text" id="hexInput" placeholder="ex: BB80" oninput="syncFromHex()" />
+                        </div>
+                        <div class="conv-field">
+                            <label for="binInput">Binaire (8/16 bits)</label>
+                            <input type="text" id="binInput" placeholder="ex: 10101010" oninput="syncFromBin()" />
+                        </div>
+                    </div>
+                </div>
 
-        function hexToDecimal() {
-            const decimalInput = document.getElementById("decimalInput");
-            const hexInput = document.getElementById("hexInput");
-            const hexValue = hexInput.value;
-            const decimalValue = parseInt(hexValue, 16);
-            decimalInput.value = decimalValue;
-        }
-            </script>
-	
- <h2>Table ASCII</h2>
+                <div class="ref-card">
+                    <h4>Table ASCII ($00 – $7F)</h4>
+                    <div class="ascii-wrap">
+                        <table class="ascii-table">
+                            <tr>
+                                <th></th>
+                                <th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th>
+                                <th>8</th><th>9</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th>
+                            </tr>
+                            <script>
+                                for (let i = 0; i < 8; i++) {
+                                    document.write('<tr>');
+                                    document.write('<th>$' + i.toString(16).toUpperCase() + 'x</th>');
+                                    for (let j = 0; j < 16; j++) {
+                                        const asciiValue = i * 16 + j;
+                                        const hexValue = asciiValue.toString(16).toUpperCase().padStart(2, '0');
+                                        let disp = '';
+                                        let cls = '';
+                                        if (asciiValue < 32 || asciiValue === 127) {
+                                            disp = (asciiValue === 127) ? 'DEL' : '·';
+                                            cls = ' class="ascii-ctrl"';
+                                        } else {
+                                            disp = String.fromCharCode(asciiValue)
+                                                .replace(/&/g, '&amp;')
+                                                .replace(/</g, '&lt;')
+                                                .replace(/>/g, '&gt;');
+                                        }
+                                        document.write('<td' + cls + '><span class="a-ch">' + disp + '</span><span class="a-hx">$' + hexValue + '</span></td>');
+                                    }
+                                    document.write('</tr>');
+                                }
+                            </script>
+                        </table>
+                    </div>
+                </div>
 
-<table>
-        <tr>
-            <th></th>
-            <th>0</th>
-            <th>1</th>
-            <th>2</th>
-            <th>3</th>
-            <th>4</th>
-            <th>5</th>
-            <th>6</th>
-            <th>7</th>
-            <th>8</th>
-            <th>9</th>
-            <th>A</th>
-            <th>B</th>
-            <th>C</th>
-            <th>D</th>
-            <th>E</th>
-            <th>F</th>
-        </tr>
-        <!-- Boucle pour les 8 premières rangées (0-15) -->
+                <div class="ref-grid">
+                    <div class="ref-card">
+                        <h4>Architecture interne du CPU 6502</h4>
+                        <a href="images/6502_archi.jpg" target="_blank" title="Ouvrir en pleine taille">
+                            <img src="images/6502_archi.jpg" alt="6502 archi" class="ref-img" />
+                        </a>
+                    </div>
+                    <div class="ref-card">
+                        <h4>Système &amp; Brochage 6502</h4>
+                        <a href="images/6502_system.png" target="_blank" title="Ouvrir en pleine taille">
+                            <img src="images/6502_system.png" alt="6502 system" class="ref-img" />
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <script>
-            for (let i = 0; i < 8; i++) {
-                document.write('<tr>');
-                document.write('<th>' + i.toString(16) + '</th>'); // Affiche la rangée en hexadécimal
-                for (let j = 0; j < 16; j++) {
-                    const asciiValue = i * 16 + j;
-                    const char = String.fromCharCode(asciiValue);
-                    const hexValue = asciiValue.toString(16).toUpperCase();
-                    document.write('<td>' + char + '<br>' + hexValue + '</td>');
+            function updateConvFields(val, source) {
+                const decEl = document.getElementById("decimalInput");
+                const hexEl = document.getElementById("hexInput");
+                const binEl = document.getElementById("binInput");
+                if (isNaN(val) || val < 0) {
+                    if (source !== 'dec') decEl.value = "";
+                    if (source !== 'hex') hexEl.value = "";
+                    if (source !== 'bin') binEl.value = "";
+                    return;
                 }
-                document.write('</tr>');
+                if (source !== 'dec') decEl.value = String(val);
+                if (source !== 'hex') hexEl.value = val.toString(16).toUpperCase();
+                if (source !== 'bin') binEl.value = val.toString(2).padStart(val <= 255 ? 8 : 16, '0');
             }
-                </script>  
-    </table>
+            function syncFromDec() {
+                const v = document.getElementById("decimalInput").value.trim();
+                updateConvFields(/^\d+$/.test(v) ? parseInt(v, 10) : NaN, 'dec');
+            }
+            function syncFromHex() {
+                const v = document.getElementById("hexInput").value.trim().replace(/^(\$|0x)/i, '');
+                updateConvFields(/^[0-9a-f]+$/i.test(v) ? parseInt(v, 16) : NaN, 'hex');
+            }
+            function syncFromBin() {
+                const v = document.getElementById("binInput").value.trim().replace(/^%/, '').replace(/\s+/g, '');
+                updateConvFields(/^[01]+$/.test(v) ? parseInt(v, 2) : NaN, 'bin');
+            }
+        </script>
 
+        <script src="es5-shim.js"></script>
+        <script src="jquery.min.js"></script>
+        <script src="basic11b_rom.js"></script>
+        <script src="ay38910.js"></script>
+        <script src="via6522.js"></script>
+        <script src="acia6551.js"></script>
+        <script src="osdk_assets.js"></script>
+        <script src="osdk_compat.js"></script>
+        <script src="examples.js"></script>
+        <script src="assembler.js"></script>
+        <script>
+            (function () {
+                // Gestion des onglets (Éditeur ASM / Exemples ASM)
+                $('.tab-btn').click(function () {
+                    var target = $(this).data('tab');
+                    $('.tab-btn').removeClass('active');
+                    $(this).addClass('active');
+                    $('.tab-panel').removeClass('active');
+                    $('#' + target).addClass('active');
+                });
 
-    <script src="es5-shim.js"></script>
-    <script src="jquery.min.js"></script>
-    <script src="assembler.js"></script>
+                // Rendu de l'onglet Exemples
+                if (typeof ORIC_ASM_EXAMPLES !== 'undefined') {
+                    var $container = $('#examplesContainer');
+                    ORIC_ASM_EXAMPLES.forEach(function (ex, idx) {
+                        var $card = $('<div class="example-card"></div>');
+                        $card.append($('<h5></h5>').text(ex.title));
+                        $card.append($('<p></p>').text(ex.description));
+                        $card.append($('<pre class="example-code"></pre>').text(ex.code));
+                        var $actions = $('<div class="example-actions"></div>');
 
-  </body>
+                        var $loadBtn = $('<button type="button" class="btn btn-sm btn-primary">Charger dans l\'éditeur</button>');
+                        $loadBtn.click(function () {
+                            $('.code').val(ex.code).trigger('input');
+                            $('.tab-btn[data-tab="tab-asm"]').click();
+                        });
+
+                        var $copyBtn = $('<button type="button" class="btn btn-sm btn-outline-secondary">Copier</button>');
+                        $copyBtn.click(function () {
+                            if (navigator.clipboard) {
+                                navigator.clipboard.writeText(ex.code);
+                            }
+                            $copyBtn.text('Copié !');
+                            setTimeout(function () { $copyBtn.text('Copier'); }, 1200);
+                        });
+
+                        $actions.append($loadBtn).append($copyBtn);
+                        $card.append($actions);
+                        $container.append($card);
+                    });
+                }
+            })();
+        </script>
+    </body>
 </html>
