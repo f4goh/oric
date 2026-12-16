@@ -43,6 +43,8 @@
             <div class="workspace-tabs">
                 <button type="button" class="tab-btn active" data-tab="tab-asm">Éditeur ASM &amp; Simulateur</button>
                 <button type="button" class="tab-btn" data-tab="tab-examples">Exemples ASM</button>
+                <button type="button" class="tab-btn" data-tab="tab-files">Fichiers (.bin / .s)</button>
+                <button type="button" class="tab-btn" data-tab="tab-charset">Éditeur Charset</button>
                 <button type="button" class="tab-btn" data-tab="tab-notes">Notes</button>
             </div>
 
@@ -88,15 +90,24 @@ RTS
                             <input type="text" value="bb80" class="start" name="start" />
                             <label for="length">Length: $</label>
                             <input type="text" value="460" class="length" name="length" />
+                            <label for="monitorCols">Colonnes:</label>
+                            <select class="monitorCols" name="monitorCols">
+                                <option value="16">16</option>
+                                <option value="32">32</option>
+                                <option value="40" selected>40</option>
+                            </select>
                         </div>
                         <div class="monitor"><pre><code></code></pre></div>
                         <div class="messages"><pre><code></code></pre></div>
                     </div>
 
                     <div class="editor-right">
-                        <div class="screen-frame">
+                        <div class="screen-frame" title="Cliquer pour activer le clavier Oric (Échap pour sortir)">
                             <canvas class="screen" width="240" height="224"></canvas>
-                            <div class="videoModeBadge">TEXT (40×28)</div>
+                            <div class="screen-badges">
+                                <span class="videoModeBadge">TEXT (40×28)</span>
+                                <span class="kbdBadge">Cliquer écran = Clavier Oric</span>
+                            </div>
                         </div>
 
                         <div class="debugger">
@@ -106,6 +117,7 @@ RTS
                             <div class="buttons">
                                 <input type="button" value="Step Into (F7)" class="stepButton btn btn-sm btn-outline-primary" />
                                 <input type="button" value="Step Over (F8)" class="stepOverButton btn btn-sm btn-outline-success" />
+                                <input type="button" value="Continuer BP (F9)" class="continueButton btn btn-sm btn-warning" />
                                 <input type="button" value="Jump to ..." class="gotoButton btn btn-sm btn-outline-secondary" />
                                 <input type="button" value="TAP file download" class="downloadButton btn btn-sm btn-outline-dark" />
                             </div>
@@ -131,6 +143,56 @@ RTS
             <div id="tab-examples" class="tab-panel">
                 <p>Sélectionnez un exemple ci-dessous pour le <strong>copier-coller</strong> ou le <strong>charger directement</strong> dans l'éditeur ASM, puis cliquez sur <em>Assembler</em> et <em>Démarrer</em>.</p>
                 <div id="examplesContainer"></div>
+            </div>
+
+            <div id="tab-files" class="tab-panel">
+                <p>Disque virtuel pour <code>.bin</code> et <code>#include</code> / <code>.include</code> lors de l'assemblage :</p>
+                <div id="vfsDropzone" class="vfs-dropzone">
+                    Glissez-déposez des fichiers (<code>.bin</code>, <code>.s</code>, <code>.asm</code>, <code>.inc</code>) ici ou
+                    <input type="file" id="vfsFileInput" multiple />
+                </div>
+                <div id="vfsList" class="vfs-list"></div>
+            </div>
+
+            <div id="tab-charset" class="tab-panel">
+                <div class="charset-toolbar">
+                    <label>Banque mémoire :
+                        <select id="charsetBank">
+                            <option value="0xb400" selected>TEXT Standard ($B400-$B7FF)</option>
+                            <option value="0xb800">TEXT Alternatif ($B800-$BBFF)</option>
+                            <option value="0x9800">HIRES Standard ($9800-$9BFF)</option>
+                            <option value="0x9c00">HIRES Alternatif ($9C00-$9FFF)</option>
+                        </select>
+                    </label>
+                    <button type="button" id="charsetRefreshBtn" class="btn btn-sm btn-outline-secondary">Rafraîchir depuis RAM</button>
+                    <span id="charsetInfo" class="charset-info"></span>
+                </div>
+                <div class="charset-workspace">
+                    <div class="charset-left">
+                        <div class="charset-grid-label">Sélectionnez un caractère ($20-$7F) :</div>
+                        <div id="charsetPicker" class="charset-picker"></div>
+                    </div>
+                    <div class="charset-right">
+                        <div id="charsetSelectedTitle" class="charset-selected-title">Caractère : 'A' ($41)</div>
+                        <div id="charsetPixelGrid" class="charset-pixel-grid" title="Clic gauche = allumer | Clic droit = effacer"></div>
+                        <div class="charset-edit-actions">
+                            <button type="button" id="charsetClearCharBtn" class="btn btn-sm btn-outline-danger">Effacer</button>
+                            <button type="button" id="charsetInvertCharBtn" class="btn btn-sm btn-outline-secondary">Inverser</button>
+                        </div>
+                        <pre id="charsetCharBytes" class="charset-bytes"></pre>
+                    </div>
+                </div>
+                <div class="charset-export">
+                    <div class="charset-export-controls">
+                        <strong>Exporter en <code>.byt</code> :</strong>
+                        <label>De $<input type="text" id="charsetExportStart" value="20" maxlength="2" style="width:36px;" /></label>
+                        <label>à $<input type="text" id="charsetExportEnd" value="7f" maxlength="2" style="width:36px;" /></label>
+                        <button type="button" id="charsetExportBtn" class="btn btn-sm btn-primary">Générer .byt</button>
+                        <button type="button" id="charsetCopyBytBtn" class="btn btn-sm btn-outline-secondary">Copier .byt</button>
+                        <button type="button" id="charsetDownloadBytBtn" class="btn btn-sm btn-outline-dark">Télécharger .s</button>
+                    </div>
+                    <textarea id="charsetBytOutput" class="charset-byt-output" rows="8" readonly placeholder="Cliquez sur « Générer .byt » pour exporter le charset complet ou une plage de caractères..."></textarea>
+                </div>
             </div>
 
             <div id="tab-notes" class="tab-panel">
@@ -284,6 +346,8 @@ Routines ROM Atmos :
         <script src="ay38910.js"></script>
         <script src="via6522.js"></script>
         <script src="acia6551.js"></script>
+        <script src="keyboard.js"></script>
+        <script src="tape.js"></script>
         <script src="osdk_assets.js"></script>
         <script src="osdk_compat.js"></script>
         <script src="examples.js"></script>
@@ -329,6 +393,221 @@ Routines ROM Atmos :
                         $container.append($card);
                     });
                 }
+
+                // Disque virtuel (OSDK_VIRTUAL_FILES)
+                window.OSDK_VIRTUAL_FILES = window.OSDK_VIRTUAL_FILES || {};
+                if (typeof OSDK_BIN_ASSETS_B64 === 'object' && OSDK_BIN_ASSETS_B64) {
+                    Object.keys(OSDK_BIN_ASSETS_B64).forEach(function (k) {
+                        var bin = atob(OSDK_BIN_ASSETS_B64[k]);
+                        var arr = new Uint8Array(bin.length);
+                        for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+                        window.OSDK_VIRTUAL_FILES[k] = { name: k, bytes: arr, builtin: true };
+                    });
+                }
+
+                function renderVfsList() {
+                    var $list = $('#vfsList').empty();
+                    var keys = Object.keys(window.OSDK_VIRTUAL_FILES);
+                    if (keys.length === 0) {
+                        $list.html('<p class="text-muted">Aucun fichier dans le disque virtuel.</p>');
+                        return;
+                    }
+                    keys.forEach(function (k) {
+                        var item = window.OSDK_VIRTUAL_FILES[k];
+                        var $row = $('<div class="vfs-row"></div>');
+                        $row.append($('<span></span>').text(k + ' (' + item.bytes.length + ' octets)'));
+                        var $del = $('<button type="button" class="btn btn-sm btn-outline-danger">Supprimer</button>');
+                        $del.click(function () {
+                            delete window.OSDK_VIRTUAL_FILES[k];
+                            renderVfsList();
+                        });
+                        $row.append($del);
+                        $list.append($row);
+                    });
+                }
+
+                function addVirtualFiles(fileList) {
+                    Array.from(fileList).forEach(function (f) {
+                        var r = new FileReader();
+                        r.onload = function () {
+                            window.OSDK_VIRTUAL_FILES[f.name] = { name: f.name, bytes: new Uint8Array(r.result), builtin: false };
+                            renderVfsList();
+                        };
+                        r.readAsArrayBuffer(f);
+                    });
+                }
+
+                $('#vfsFileInput').change(function (e) {
+                    if (e.target.files && e.target.files.length) addVirtualFiles(e.target.files);
+                    e.target.value = '';
+                });
+                var dz = document.getElementById('vfsDropzone');
+                if (dz) {
+                    dz.addEventListener('dragover', function (e) { e.preventDefault(); dz.classList.add('drag'); });
+                    dz.addEventListener('dragleave', function () { dz.classList.remove('drag'); });
+                    dz.addEventListener('drop', function (e) {
+                        e.preventDefault();
+                        dz.classList.remove('drag');
+                        if (e.dataTransfer && e.dataTransfer.files) addVirtualFiles(e.dataTransfer.files);
+                    });
+                }
+                renderVfsList();
+
+                // Éditeur de caractères (Charset) directement en RAM Oric
+                var charsetSelectedCode = 0x41; // 'A'
+                var charsetGridInitialized = false;
+
+                function getCharsetBase() {
+                    return parseInt($('#charsetBank').val(), 16) || 0xb400;
+                }
+
+                function hex2(v) {
+                    return (v & 0xff).toString(16).toUpperCase().padStart(2, '0');
+                }
+
+                function renderCharsetPicker() {
+                    var mem = window.oricSimMemory;
+                    if (!mem) return;
+                    var base = getCharsetBase();
+                    var $picker = $('#charsetPicker').empty();
+                    for (var code = 0x20; code <= 0x7f; code++) {
+                        (function (c) {
+                            var $cell = $('<div class="charset-cell"></div>').attr('data-code', c);
+                            if (c === charsetSelectedCode) $cell.addClass('selected');
+                            var cvs = document.createElement('canvas');
+                            cvs.width = 12;
+                            cvs.height = 16;
+                            var cctx = cvs.getContext('2d');
+                            cctx.fillStyle = '#0f172a';
+                            cctx.fillRect(0, 0, 12, 16);
+                            cctx.fillStyle = '#f8fafc';
+                            var addr = base + (c << 3);
+                            for (var row = 0; row < 8; row++) {
+                                var b = mem.get(addr + row);
+                                for (var col = 0; col < 6; col++) {
+                                    if (b & (0x20 >> col)) {
+                                        cctx.fillRect(col * 2, row * 2, 2, 2);
+                                    }
+                                }
+                            }
+                            $cell.append(cvs);
+                            var label = (c >= 0x20 && c < 0x7f) ? String.fromCharCode(c) : 'DEL';
+                            $cell.attr('title', label + ' ($' + hex2(c) + ')');
+                            $cell.click(function () {
+                                charsetSelectedCode = c;
+                                renderCharsetPicker();
+                                renderCharsetEditor();
+                            });
+                            $picker.append($cell);
+                        })(code);
+                    }
+                }
+
+                function renderCharsetEditor() {
+                    var mem = window.oricSimMemory;
+                    if (!mem) return;
+                    var base = getCharsetBase();
+                    var addr = base + (charsetSelectedCode << 3);
+                    var chStr = (charsetSelectedCode >= 0x20 && charsetSelectedCode < 0x7f) ? ("'" + String.fromCharCode(charsetSelectedCode) + "'") : 'DEL';
+                    $('#charsetSelectedTitle').text('Caractère : ' + chStr + ' ($' + hex2(charsetSelectedCode) + ') — Adresse RAM $' + addr.toString(16).toUpperCase().padStart(4, '0'));
+                    var $grid = $('#charsetPixelGrid').empty();
+                    var bytesText = [];
+                    for (var row = 0; row < 8; row++) {
+                        var b = mem.get(addr + row);
+                        bytesText.push('$' + hex2(b));
+                        for (var col = 0; col < 6; col++) {
+                            (function (r, cl, bitMask) {
+                                var on = (b & bitMask) !== 0;
+                                var $px = $('<div class="charset-px"></div>').toggleClass('on', on);
+                                $px.on('mousedown', function (e) {
+                                    e.preventDefault();
+                                    var cur = mem.get(addr + r);
+                                    var next = (e.button === 2) ? (cur & ~bitMask) : (cur | bitMask);
+                                    if (e.button === 0 && (cur & bitMask)) {
+                                        // Left-click toggles if desired? Keep Left=set, Right=clear per Oric pixel editor convention
+                                        next = cur | bitMask;
+                                    }
+                                    mem.storeByte(addr + r, next);
+                                    if (window.oricSimDisplay) {
+                                        window.oricSimDisplay.markDirty();
+                                        window.oricSimDisplay.render(true);
+                                    }
+                                    renderCharsetEditor();
+                                    renderCharsetPicker();
+                                });
+                                $px.on('contextmenu', function (e) { e.preventDefault(); });
+                                $grid.append($px);
+                            })(row, col, 0x20 >> col);
+                        }
+                    }
+                    $('#charsetCharBytes').text('.byt ' + bytesText.join(','));
+                }
+
+                function refreshCharsetTab() {
+                    renderCharsetPicker();
+                    renderCharsetEditor();
+                }
+
+                $('#charsetBank').change(refreshCharsetTab);
+                $('#charsetRefreshBtn').click(refreshCharsetTab);
+                $('#charsetClearCharBtn').click(function () {
+                    var mem = window.oricSimMemory;
+                    if (!mem) return;
+                    var addr = getCharsetBase() + (charsetSelectedCode << 3);
+                    for (var r = 0; r < 8; r++) mem.storeByte(addr + r, 0);
+                    if (window.oricSimDisplay) { window.oricSimDisplay.markDirty(); window.oricSimDisplay.render(true); }
+                    refreshCharsetTab();
+                });
+                $('#charsetInvertCharBtn').click(function () {
+                    var mem = window.oricSimMemory;
+                    if (!mem) return;
+                    var addr = getCharsetBase() + (charsetSelectedCode << 3);
+                    for (var r = 0; r < 8; r++) mem.storeByte(addr + r, (mem.get(addr + r) ^ 0x3f) & 0x3f);
+                    if (window.oricSimDisplay) { window.oricSimDisplay.markDirty(); window.oricSimDisplay.render(true); }
+                    refreshCharsetTab();
+                });
+
+                $('#charsetExportBtn').click(function () {
+                    var mem = window.oricSimMemory;
+                    if (!mem) return;
+                    var base = getCharsetBase();
+                    var s = parseInt($('#charsetExportStart').val(), 16);
+                    var e = parseInt($('#charsetExportEnd').val(), 16);
+                    if (isNaN(s) || s < 0) s = 0x20;
+                    if (isNaN(e) || e > 0x7f) e = 0x7f;
+                    if (e < s) e = s;
+                    var lines = ['; Charset Oric ($' + base.toString(16).toUpperCase() + ') $' + hex2(s) + '-$' + hex2(e), 'charset_data'];
+                    for (var c = s; c <= e; c++) {
+                        var addr = base + (c << 3);
+                        var rowHex = [];
+                        for (var r = 0; r < 8; r++) rowHex.push('$' + hex2(mem.get(addr + r)));
+                        var lbl = (c >= 0x20 && c < 0x7f) ? String.fromCharCode(c) : 'DEL';
+                        lines.push('  .byt ' + rowHex.join(',') + ' ; $' + hex2(c) + ' ' + lbl);
+                    }
+                    $('#charsetBytOutput').val(lines.join('\n'));
+                });
+
+                $('#charsetCopyBytBtn').click(function () {
+                    var txt = $('#charsetBytOutput').val();
+                    if (!txt) { $('#charsetExportBtn').click(); txt = $('#charsetBytOutput').val(); }
+                    if (navigator.clipboard && txt) navigator.clipboard.writeText(txt);
+                });
+
+                $('#charsetDownloadBytBtn').click(function () {
+                    var txt = $('#charsetBytOutput').val();
+                    if (!txt) { $('#charsetExportBtn').click(); txt = $('#charsetBytOutput').val(); }
+                    var blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+                    var url = URL.createObjectURL(blob);
+                    var a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'oric_charset.s';
+                    a.click();
+                    URL.revokeObjectURL(url);
+                });
+
+                $('.tab-btn[data-tab="tab-charset"]').click(function () {
+                    setTimeout(refreshCharsetTab, 10);
+                });
             })();
         </script>
     </body>

@@ -16,6 +16,9 @@ function SimulatorWidget(node) {
   var $node = $(node);
   var psg = (typeof AY38910 === 'function') ? AY38910() : null;
   var via = (typeof VIA6522 === 'function') ? VIA6522(psg) : null;
+  var tape = (typeof OricTape === 'function') ? OricTape() : null;
+  var keyboard = (typeof OricKeyboard === 'function' && via) ? OricKeyboard(via) : null;
+  var oricKbdActive = false;
   var aciaTxBytes = [];
   var aciaHexMode = false;
   var acia = (typeof ACIA6551 === 'function') ? ACIA6551(function (byte) {
@@ -84,14 +87,13 @@ function SimulatorWidget(node) {
 
     $node.find('.assembleButton').click(function () {
       if (assembler.assembleCode()) {
-        simulator.rewindPC();
+        simulator.prepareProgram();
       }
     });
     $node.find('.runButton').click(function () {
       if (psg) psg.initAudio();
       simulator.runBinary();
     });
-    $node.find('.runButton').click(simulator.stopDebugger);
     $node.find('.resetButton').click(simulator.reset);
     $node.find('.hexdumpButton').click(assembler.hexdump);
     $node.find('.disassembleButton').click(assembler.disassemble);
@@ -109,8 +111,10 @@ function SimulatorWidget(node) {
       var state = this.checked;
       ui.toggleMonitor(state);
       simulator.toggleMonitor(state);
+      if (state) simulator.updateMonitor();
     });
     $node.find('.start, .length').blur(simulator.handleMonitorRangeChange);
+    $node.find('.monitorCols').change(simulator.updateMonitor);
     $node.find('.stepButton').click(function () {
       if (psg) psg.initAudio();
       simulator.debugExec();
@@ -119,19 +123,70 @@ function SimulatorWidget(node) {
       if (psg) psg.initAudio();
       simulator.stepOver();
     });
+    $node.find('.continueButton').click(function () {
+      if (psg) psg.initAudio();
+      simulator.continueToBreakpoint();
+    });
+    window.oricSimMemory = memory;
+    window.oricSimDisplay = display;
+    // Oric Keyboard Capture on Screen Click (Escape to release)
+    function setOricKbdActive(active) {
+      oricKbdActive = !!active;
+      var $sf = $node.find('.screen-frame');
+      var $kb = $node.find('.kbdBadge');
+      if (oricKbdActive) {
+        $sf.addClass('kbd-active');
+        $kb.text('Clavier Oric ACTIF (Échap pour sortir)').addClass('active');
+      } else {
+        $sf.removeClass('kbd-active');
+        $kb.text('Cliquer écran = Clavier Oric').removeClass('active');
+        if (keyboard) keyboard.clear();
+      }
+    }
+
+    $node.find('.screen-frame').click(function () {
+      if (psg) psg.initAudio();
+      setOricKbdActive(true);
+    });
+
     $(document).on('keydown', function (e) {
-      if (e.key === 'F7') {
+      var ev = e.originalEvent || e;
+      var key = ev.key || e.key;
+      if (oricKbdActive) {
+        if (key === 'Escape' || e.which === 27) {
+          e.preventDefault();
+          setOricKbdActive(false);
+          return;
+        }
+        if (keyboard && keyboard.handleKeyDown(ev)) {
+          e.preventDefault();
+        }
+        return;
+      }
+      if (key === 'F7' || e.which === 118) {
         if (!$node.find('.stepButton').prop('disabled')) {
           e.preventDefault();
           if (psg) psg.initAudio();
           simulator.debugExec();
         }
-      } else if (e.key === 'F8') {
+      } else if (key === 'F8' || e.which === 119) {
         if (!$node.find('.stepOverButton').prop('disabled')) {
           e.preventDefault();
           if (psg) psg.initAudio();
           simulator.stepOver();
         }
+      } else if (key === 'F9' || e.which === 120) {
+        if (!$node.find('.continueButton').prop('disabled')) {
+          e.preventDefault();
+          if (psg) psg.initAudio();
+          simulator.continueToBreakpoint();
+        }
+      }
+    });
+
+    $(document).on('keyup', function (e) {
+      if (oricKbdActive && keyboard) {
+        keyboard.handleKeyUp(e.originalEvent || e);
       }
     });
     $node.find('.gotoButton').click(simulator.gotoAddr);
@@ -182,10 +237,22 @@ function SimulatorWidget(node) {
     function updateLineNumbers() {
       if (!editor[0] || !gutterInner.length) return;
       var count = editor[0].value.split('\n').length;
-      var nums = [];
-      for (var i = 1; i <= count; i++) nums.push(i);
-      gutterInner.text(nums.join('\n'));
+      gutterInner.empty();
+      for (var i = 0; i < count; i++) {
+        var isBp = simulator.hasBreakpoint(i);
+        var $ln = $('<div class="gutter-line"></div>')
+          .attr('data-line', i)
+          .text(i + 1);
+        if (isBp) $ln.addClass('bp-active');
+        gutterInner.append($ln);
+      }
     }
+
+    gutterInner.on('click', '.gutter-line', function () {
+      var lineIdx = parseInt($(this).attr('data-line'), 10);
+      var active = simulator.toggleBreakpoint(lineIdx);
+      $(this).toggleClass('bp-active', active);
+    });
 
     function syncHighlightScroll() {
       var st = editor[0] ? editor[0].scrollTop : 0;
@@ -204,8 +271,6 @@ function SimulatorWidget(node) {
     editor.on('keypress input', simulator.stop);
     editor.on('keypress input', ui.initialize);
     editor.keydown(ui.captureTabInEditor);
-
-    $(document).keypress(memory.storeKeypress);
 
     simulator.handleMonitorRangeChange();
   }
@@ -246,6 +311,7 @@ function SimulatorWidget(node) {
     };
     var debugging = {
       assemble: false,
+      run: [true, 'Démarrer'],
       reset: true,
       hexdump: true,
       disassemble: true,
@@ -253,6 +319,7 @@ function SimulatorWidget(node) {
     };
     var postDebugging = {
       assemble: false,
+      run: [true, 'Démarrer'],
       reset: true,
       hexdump: true,
       disassemble: true,
@@ -273,6 +340,7 @@ function SimulatorWidget(node) {
       $node.find('.debug').attr('checked', state.debug[1]);
       $node.find('.stepButton').attr('disabled', !state.debug[1]);
       $node.find('.stepOverButton').attr('disabled', !state.debug[1]);
+      $node.find('.continueButton').attr('disabled', !state.debug[1]);
       $node.find('.gotoButton').attr('disabled', !state.debug[1]);
       if (state.run) {
         $node.find('.downloadButton').attr('disabled', !state.run[0]);
@@ -622,11 +690,17 @@ function SimulatorWidget(node) {
     }
 
     loadEmbeddedRom();
-    loadBinaryFile('basic11b.rom');
+    if (typeof ORIC_ATMOS_ROM_B64 !== 'string') {
+      loadBinaryFile('basic11b.rom');
+    }
 
     function reloadCharsetsIfNeeded() {
       initRomAndCharsets(memArray.subarray(0xc000, 0x10000));
     }
+
+    var currentOpcodeAddr = 0;
+    var latchedTape = 0;
+    var trapsEnabled = false;
 
     function set(addr, val) {
       addr &= 0xffff;
@@ -636,6 +710,37 @@ function SimulatorWidget(node) {
 
     function get(addr) {
       addr &= 0xffff;
+      if (addr >= 0xc000 && trapsEnabled && tape) {
+        switch (addr) {
+          case 0xe4ac:
+            if (currentOpcodeAddr === 0xe4ac) tape.onE4AC();
+            break;
+          case 0xe735:
+          case 0xe736:
+            if (currentOpcodeAddr === 0xe735) {
+              if (addr === 0xe735) { tape.onE735(); return 0xa2; }
+              return 0x00;
+            }
+            break;
+          case 0xe737:
+            if (currentOpcodeAddr === 0xe737) return 0x60;
+            break;
+          case 0xe6c9:
+          case 0xe6ca:
+            if (currentOpcodeAddr === 0xe6c9) {
+              if (addr === 0xe6c9) { latchedTape = tape.readByte(); return 0xa9; }
+              return latchedTape;
+            }
+            break;
+          case 0xe6cb:
+            if (currentOpcodeAddr === 0xe6cb) return 0x60;
+            break;
+          case 0xf5dc:
+          case 0xf5dd:
+            if (currentOpcodeAddr === addr) return 0xea;
+            break;
+        }
+      }
       if (acia && addr >= 0x031c && addr <= 0x031f) {
         return acia.read(addr & 3);
       }
@@ -676,12 +781,13 @@ function SimulatorWidget(node) {
       memory.storeByte(0xff, value);
     }
 
-    function format(start, length) {
+    function format(start, length, cols) {
       var html = '';
       var n;
+      var perLine = cols || 40;
 
       for (var x = 0; x < length; x++) {
-        if ((x % 40) === 0) {
+        if ((x % perLine) === 0) {
           if (x > 0) { html += "\n"; }
           n = (start + x);
           html += num2hex(((n >> 8) & 0xff));
@@ -708,7 +814,11 @@ function SimulatorWidget(node) {
       storeKeypress: storeKeypress,
       format: format,
       getSource: getSource,
-      reloadCharsetsIfNeeded: reloadCharsetsIfNeeded
+      reloadCharsetsIfNeeded: reloadCharsetsIfNeeded,
+      setOpcodeAddr: function (pc) { currentOpcodeAddr = pc & 0xffff; },
+      setTrapsEnabled: function (e) { trapsEnabled = !!e; },
+      saveRam: function () { return new Uint8Array(memArray.subarray(0, 0xc000)); },
+      restoreRam: function (buf) { memArray.set(buf, 0); display.markDirty(); }
     };
   }
 
@@ -1955,28 +2065,199 @@ function SimulatorWidget(node) {
     ];
     var simSpeed = '1mhz';
     var lastRunTime = 0;
+    var cachedBoot = null;
+    var assembledBytes = null;
+    var programLoaded = false;
+    var breakpoints = {};
+    var breakpointPCs = {};
+    var skipBreakpointPC = -1;
 
     function setSpeed(spd) {
       simSpeed = spd || '1mhz';
     }
 
-    function rewindPC() {
-      regPC = 0x600;
-      regSP = 0xff;
+    function toggleBreakpoint(lineIdx) {
+      if (breakpoints[lineIdx]) delete breakpoints[lineIdx];
+      else breakpoints[lineIdx] = true;
+      rebuildBreakpointPCs();
+      return !!breakpoints[lineIdx];
+    }
+
+    function hasBreakpoint(lineIdx) {
+      return !!breakpoints[lineIdx];
+    }
+
+    function rebuildBreakpointPCs() {
+      breakpointPCs = {};
+      if (typeof assembler === 'undefined' || !assembler.getPCForLine) return;
+      for (var ln in breakpoints) {
+        if (!breakpoints[ln]) continue;
+        var pc = assembler.getPCForLine(parseInt(ln, 10));
+        if (pc >= 0) breakpointPCs[pc] = parseInt(ln, 10);
+      }
+    }
+
+    function initDramPattern() {
+      for (var i = 0; i < 0xc000; i += 256) {
+        for (var j = 0; j < 128; j++) memory.set(i + j, 0x00);
+        for (var k = 128; k < 256; k++) memory.set(i + k, 0xff);
+      }
+    }
+
+    function stepRaw(withAudio) {
+      memory.setOpcodeAddr(regPC);
+      var cycles = executeNextInstruction();
+      if (via) via.clock(cycles);
+      if (acia) acia.clock(cycles);
+      if (((via && via.irqPending()) || (acia && acia.irqPending())) && (regP & 0x04) === 0) {
+        stackPush((regPC >> 8) & 0xff);
+        stackPush(regPC & 0xff);
+        stackPush((regP & 0xef) | 0x20);
+        regP |= 0x04;
+        regPC = memory.getWord(0xfffe);
+        cycles += 7;
+        if (via) via.clock(7);
+        if (acia) acia.clock(7);
+      }
+      if (withAudio && psg) psg.stepCycles(cycles);
+      return cycles;
+    }
+
+    function bootOricToReady() {
+      if (cachedBoot) {
+        memory.restoreRam(cachedBoot.ram);
+        if (via) via.importFullState(cachedBoot.via);
+        if (acia) acia.reset();
+        if (psg) psg.reset();
+        regA = cachedBoot.a; regX = cachedBoot.x; regY = cachedBoot.y;
+        regSP = cachedBoot.sp; regP = cachedBoot.p; regPC = cachedBoot.pc;
+        memory.setTrapsEnabled(true);
+        return;
+      }
+
+      initDramPattern();
+      if (via) via.reset();
+      if (acia) acia.reset();
+      if (psg) psg.reset();
+      if (keyboard) keyboard.clear();
+      memory.setTrapsEnabled(true);
+
+      regA = regX = regY = 0;
+      regSP = 0xfd;
+      regP = 0x24;
+      regPC = memory.getWord(0xfffc);
+
+      // Run cold boot at turbo speed until Ready prompt (~3.5M cycles max)
+      var total = 0;
+      while (total < 4500000) {
+        total += stepRaw(false);
+        if (regPC === 0xeb78 && total > 1500000) {
+          // Run a few more frames so Ready + cursor settle
+          for (var extra = 0; extra < 50000; extra += stepRaw(false)) {}
+          break;
+        }
+      }
+
+      cachedBoot = {
+        ram: memory.saveRam(),
+        via: via ? via.exportFullState() : null,
+        a: regA, x: regX, y: regY, sp: regSP, p: regP, pc: regPC
+      };
+    }
+
+    function buildInternalTap(startAddr, bytes) {
+      var endAddr = (startAddr + bytes.length - 1) & 0xffff;
+      var header = [
+        0x16, 0x16, 0x16, 0x24, 0x00, 0x00, 0x80, 0xC7,
+        (endAddr >> 8) & 0xff, endAddr & 0xff,
+        (startAddr >> 8) & 0xff, startAddr & 0xff, 0x00
+      ];
+      var nameBytes = [0x50, 0x52, 0x4f, 0x47, 0x00]; // "PROG\0"
+      var tap = new Uint8Array(header.length + nameBytes.length + bytes.length);
+      tap.set(header, 0);
+      tap.set(nameBytes, header.length);
+      tap.set(bytes, header.length + nameBytes.length);
+      return tap;
+    }
+
+    function injectAndCload() {
+      if (!assembledBytes || assembledBytes.length === 0) return false;
+      bootOricToReady();
+      if (tape && keyboard) {
+        var tap = buildInternalTap(0x0600, assembledBytes);
+        tape.insert('PROG.TAP', tap);
+        keyboard.clear();
+        keyboard.typeString('CLOAD""\r');
+
+        // Turbo-run CLOAD"" until Oric ROM jumps to $0600 (autorun)
+        var frameCy = 0;
+        var total = 0;
+        while (total < 4000000 && regPC !== 0x0600) {
+          var c = stepRaw(false);
+          total += c;
+          frameCy += c;
+          if (frameCy >= 16667) {
+            frameCy -= 16667;
+            keyboard.tickFrame();
+          }
+        }
+        keyboard.clear();
+      }
+      // Ensure $0600 is exact and PC is $0600
+      if (regPC !== 0x0600) {
+        for (var i = 0; i < assembledBytes.length; i++) {
+          memory.set(0x0600 + i, assembledBytes[i]);
+        }
+        regPC = 0x0600;
+      }
+      programLoaded = true;
+      display.markDirty();
+      display.render(true);
+      return true;
+    }
+
+    function prepareProgram() {
+      assembledBytes = memory.getSource(0x0600);
+      rebuildBreakpointPCs();
+      bootOricToReady();
+      // Also write assembled bytes at $0600 for immediate inspection / Step debugging
+      for (var i = 0; i < assembledBytes.length; i++) {
+        memory.set(0x0600 + i, assembledBytes[i]);
+      }
+      regPC = 0x0600;
+      programLoaded = false;
+      skipBreakpointPC = -1;
+      display.markDirty();
+      display.render(true);
       updateDebugInfo();
     }
 
-    // Executes the assembled code
+    function rewindPC() {
+      prepareProgram();
+    }
+
+    // Executes the assembled code via virtual Oric boot + CLOAD""
     function runBinary() {
       if (codeRunning) {
-        // Switch OFF everything
         stop();
         ui.stop();
       } else {
         if (psg) psg.initAudio();
-        if (regPC < 0x600 || regPC === 0) {
-          regPC = 0x600;
-          regSP = 0xff;
+        if (!programLoaded || regPC < 0x0600) {
+          injectAndCload();
+        }
+        if (debug || breakpointPCs[0x0600] !== undefined) {
+          // If debugger is active and we just loaded at $0600, pause ready to step!
+          if (debug && !programLoaded) {
+            updateDebugInfo();
+            return;
+          }
+        }
+        if (debug) {
+          // Resuming from debugger: uncheck debug and continue running until breakpoint/stop
+          debug = false;
+          $node.find('.debug').prop('checked', false);
+          skipBreakpointPC = regPC;
         }
         ui.play();
         codeRunning = true;
@@ -1987,9 +2268,15 @@ function SimulatorWidget(node) {
 
     function multiExecute() {
       if (!debug) {
+        if (keyboard) keyboard.tickFrame();
         if (simSpeed === 'slow') {
           for (var w = 0; w < 97; w++) {
             if (!codeRunning) break;
+            if (breakpointPCs[regPC] !== undefined && regPC !== skipBreakpointPC) {
+              hitBreakpoint();
+              break;
+            }
+            skipBreakpointPC = -1;
             execute();
           }
         } else {
@@ -1999,12 +2286,46 @@ function SimulatorWidget(node) {
           lastRunTime = now;
           var budget = Math.floor(dt * 1000);
           while (budget > 0 && codeRunning) {
+            if (breakpointPCs[regPC] !== undefined && regPC !== skipBreakpointPC) {
+              hitBreakpoint();
+              break;
+            }
+            skipBreakpointPC = -1;
             budget -= execute();
           }
         }
       }
       display.render(false);
       updateDebugInfo();
+    }
+
+    function continueToBreakpoint() {
+      if (codeRunning) return;
+      if (psg) psg.initAudio();
+      if (!programLoaded || regPC < 0x0600) {
+        injectAndCload();
+      }
+      debug = false;
+      $node.find('.debug').prop('checked', false);
+      skipBreakpointPC = regPC;
+      ui.play();
+      codeRunning = true;
+      lastRunTime = performance.now();
+      executeId = setInterval(multiExecute, 15);
+    }
+
+    function hitBreakpoint() {
+      var bpLine = breakpointPCs[regPC];
+      codeRunning = false;
+      clearInterval(executeId);
+      debug = true;
+      skipBreakpointPC = regPC;
+      $node.find('.debug').prop('checked', true);
+      ui.stop();
+      ui.debugOn();
+      display.render(true);
+      updateDebugInfo();
+      message("Point d'arrêt atteint à $" + addr2hex(regPC) + " (ligne " + (bpLine + 1) + ")");
     }
 
 
@@ -2030,27 +2351,7 @@ function SimulatorWidget(node) {
       if (!codeRunning && !debugging) { return 0; }
 
       setRandomByte();
-      var cycles = executeNextInstruction();
-
-      if (via) {
-        via.clock(cycles);
-      }
-      if (acia) {
-        acia.clock(cycles);
-      }
-      if (((via && via.irqPending()) || (acia && acia.irqPending())) && (regP & 0x04) === 0 && codeRunning) {
-        stackPush((regPC >> 8) & 0xff);
-        stackPush(regPC & 0xff);
-        stackPush((regP & 0xef) | 0x20);
-        regP |= 0x04;
-        regPC = memory.getWord(0xfffe);
-        cycles += 7;
-        if (via) via.clock(7);
-        if (acia) acia.clock(7);
-      }
-      if (psg) {
-        psg.stepCycles(cycles);
-      }
+      var cycles = stepRaw(true);
 
       if ((regPC === 0) || (!codeRunning && !debugging)) {
         stop();
@@ -2073,8 +2374,10 @@ function SimulatorWidget(node) {
 
         var monitorNode = $node.find('.monitor code');
 
+        var cols = parseInt($node.find('.monitorCols').val(), 10) || 40;
+
         if (!isNaN(start) && !isNaN(length) && start >= 0 && length > 0 && end <= 0xffff) {
-          monitorNode.html(memory.format(start, length));
+          monitorNode.html(memory.format(start, length, cols));
         } else {
           monitorNode.html('Cannot monitor this range. Valid ranges are between $0000 and $ffff, inclusive.');
         }
@@ -2247,20 +2550,19 @@ function SimulatorWidget(node) {
       }
     }
 
-    // reset() - Reset CPU and memory.
+    // reset() - Reset Oric Atmos to Ready prompt.
     function reset() {
-      for (var i = 0; i < 0x600; i++) { // clear ZP, stack and system vars
-        memory.set(i, 0x00);
+      bootOricToReady();
+      programLoaded = false;
+      skipBreakpointPC = -1;
+      if (assembledBytes) {
+        for (var i = 0; i < assembledBytes.length; i++) {
+          memory.set(0x0600 + i, assembledBytes[i]);
+        }
+        regPC = 0x0600;
       }
-      memory.reloadCharsetsIfNeeded();
-      if (via) via.reset();
-      if (acia) acia.reset();
-      if (psg) psg.reset();
-      display.reset();
-      regA = regX = regY = 0;
-      regPC = 0x600;
-      regSP = 0xff;
-      regP = 0x30;
+      display.markDirty();
+      display.render(true);
       updateDebugInfo();
     }
 
@@ -2281,9 +2583,14 @@ function SimulatorWidget(node) {
       stopDebugger: stopDebugger,
       debugExec: debugExec,
       stepOver: stepOver,
+      continueToBreakpoint: continueToBreakpoint,
+      updateMonitor: updateMonitor,
       gotoAddr: gotoAddr,
       reset: reset,
       rewindPC: rewindPC,
+      prepareProgram: prepareProgram,
+      toggleBreakpoint: toggleBreakpoint,
+      hasBreakpoint: hasBreakpoint,
       stop: stop,
       toggleMonitor: toggleMonitor,
       handleMonitorRangeChange: handleMonitorRangeChange,
@@ -2401,6 +2708,7 @@ function SimulatorWidget(node) {
     var codeAssembledOK = false;
     var wasOutOfRangeBranch = false;
     var pcToLine = {};
+    var lineToPC = {};
 
     var Opcodes = [
       /* Name, Imm,  ZP,   ZPX,  ZPY,  ABS, ABSX, ABSY,  IND, INDX, INDY, SNGL, BRA */
@@ -2498,6 +2806,7 @@ function SimulatorWidget(node) {
       
       codeLen = 0;
       pcToLine = {};
+      lineToPC = {};
       for (var i = 0; i < lines.length; i++) {
         var lineStartPC = defaultCodePC;
         if (!assembleLine(lines[i], i, symbols)) {
@@ -2506,6 +2815,7 @@ function SimulatorWidget(node) {
         }
         if (defaultCodePC > lineStartPC) {
           pcToLine[lineStartPC] = i;
+          lineToPC[i] = lineStartPC;
         }
       }
 
@@ -3232,8 +3542,12 @@ function SimulatorWidget(node) {
       getLineForPC: function (pc) {
         return (pcToLine[pc] !== undefined) ? pcToLine[pc] : -1;
       },
+      getPCForLine: function (lineIdx) {
+        return (lineToPC[lineIdx] !== undefined) ? lineToPC[lineIdx] : -1;
+      },
       clearLineMap: function () {
         pcToLine = {};
+        lineToPC = {};
       }
     };
   }

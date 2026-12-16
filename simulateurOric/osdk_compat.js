@@ -75,6 +75,10 @@ var OSDKCompat = (function () {
   function hex4(v) { return '$' + (v & 0xffff).toString(16).toUpperCase().padStart(4, '0'); }
 
   function decodeB64Asset(name) {
+    if (typeof window !== 'undefined' && window.OSDK_VIRTUAL_FILES) {
+      var vf = window.OSDK_VIRTUAL_FILES[name] || window.OSDK_VIRTUAL_FILES[name.replace(/^.*\//, '')];
+      if (vf && vf.bytes) return vf.bytes;
+    }
     if (typeof OSDK_BIN_ASSETS_B64 !== 'object' || !OSDK_BIN_ASSETS_B64) return null;
     var b64 = OSDK_BIN_ASSETS_B64[name] || OSDK_BIN_ASSETS_B64[name.replace(/^.*\//, '')];
     if (!b64) return null;
@@ -188,6 +192,7 @@ var OSDKCompat = (function () {
     var cleanedLines = [];
 
     // Pre-pass: #define, #ifdef, #ifndef, #else, #endif, strip comments
+    var includedFiles = {};
     for (var i = 0; i < rawLines.length; i++) {
       var line = stripComment(rawLines[i]).trim();
       var active = ifStack.every(function (x) { return x; });
@@ -229,7 +234,42 @@ var OSDKCompat = (function () {
         continue;
       }
 
+      var mInc = line.match(/^(?:#include|\.include)\s+"([^"]+)"/i);
+      if (mInc && typeof window !== 'undefined' && window.OSDK_VIRTUAL_FILES) {
+        var incName = mInc[1];
+        includedFiles[incName] = true;
+        includedFiles[incName.replace(/^.*\//, '')] = true;
+        var vfInc = window.OSDK_VIRTUAL_FILES[incName] || window.OSDK_VIRTUAL_FILES[incName.replace(/^.*\//, '')];
+        if (vfInc && vfInc.bytes) {
+          var incTxt = new TextDecoder().decode(vfInc.bytes).replace(/\r\n/g, '\n');
+          var incLines = incTxt.split('\n');
+          for (var il = 0; il < incLines.length; il++) {
+            cleanedLines.push(stripComment(incLines[il]).trim());
+          }
+          continue;
+        }
+      }
+
       cleanedLines.push(line);
+    }
+
+    // Auto-link any extra .s / .asm files from the virtual disk (OSDK multi-file behavior)
+    if (typeof window !== 'undefined' && window.OSDK_VIRTUAL_FILES) {
+      var vKeys = Object.keys(window.OSDK_VIRTUAL_FILES);
+      for (var vk = 0; vk < vKeys.length; vk++) {
+        var vName = vKeys[vk];
+        if (!/\.(s|asm|inc)$/i.test(vName)) continue;
+        if (includedFiles[vName] || includedFiles[vName.replace(/^.*\//, '')]) continue;
+        var vfExtra = window.OSDK_VIRTUAL_FILES[vName];
+        if (vfExtra && vfExtra.bytes) {
+          cleanedLines.push('.text');
+          var extraTxt = new TextDecoder().decode(vfExtra.bytes).replace(/\r\n/g, '\n');
+          var extraLines = extraTxt.split('\n');
+          for (var el = 0; el < extraLines.length; el++) {
+            cleanedLines.push(stripComment(extraLines[el]).trim());
+          }
+        }
+      }
     }
 
     // Parse lines into tokens + scope tracking (.( / .), +, &, @, :)

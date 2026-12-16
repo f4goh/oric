@@ -402,6 +402,32 @@ function VIA6522(psg) {
     };
   }
 
+  function exportFullState() {
+    return {
+      orb: orb, irb: irb, irbl: irbl, ddrb: ddrb,
+      ora: ora, ira: ira, iral: iral, ddra: ddra,
+      t1l_l: t1l_l, t1l_h: t1l_h, t1c: t1c, t1run: t1run, t1reload: t1reload,
+      t2l_l: t2l_l, t2l_h: t2l_h, t2c: t2c, t2run: t2run, t2reload: t2reload,
+      sr: sr, acr: acr, pcr: pcr, ifr: ifr, ier: ier,
+      ca1: ca1, ca2: ca2, cb1: cb1, cb2: cb2,
+      ca2pulse: ca2pulse, cb2pulse: cb2pulse, cpuIrq: cpuIrq,
+      ayBmode: ayBmode, ayCreg: ayCreg, ayColonnes: ayColonnes
+    };
+  }
+
+  function importFullState(s) {
+    if (!s) return;
+    orb = s.orb; irb = s.irb; irbl = s.irbl; ddrb = s.ddrb;
+    ora = s.ora; ira = s.ira; iral = s.iral; ddra = s.ddra;
+    t1l_l = s.t1l_l; t1l_h = s.t1l_h; t1c = s.t1c; t1run = s.t1run; t1reload = s.t1reload;
+    t2l_l = s.t2l_l; t2l_h = s.t2l_h; t2c = s.t2c; t2run = s.t2run; t2reload = s.t2reload;
+    sr = s.sr; acr = s.acr; pcr = s.pcr; ifr = s.ifr; ier = s.ier;
+    ca1 = s.ca1; ca2 = s.ca2; cb1 = s.cb1; cb2 = s.cb2;
+    ca2pulse = s.ca2pulse; cb2pulse = s.cb2pulse; cpuIrq = s.cpuIrq;
+    ayBmode = s.ayBmode; ayCreg = s.ayCreg; ayColonnes = s.ayColonnes;
+    updateKeyboardScan();
+  }
+
   reset();
 
   return {
@@ -411,6 +437,8 @@ function VIA6522(psg) {
     write: write,
     irqPending: irqPending,
     setKeyMatrix: setKeyMatrix,
-    getState: getState
+    getState: getState,
+    exportFullState: exportFullState,
+    importFullState: importFullState
   };
 }
