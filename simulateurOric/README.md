@@ -65,7 +65,7 @@ Contient les exemples prêts à charger ou copier-coller :
 - Grille des 96 caractères (`$20` à `$7F`) avec aperçu en direct et éditeur pixel 6×8 (clic gauche = allumer, clic droit = effacer, **Effacer**, **Inverser**) modifiant directement la RAM Oric avec rafraîchissement instantané de l'écran.
 - Export complet ou par plage (`De $20 à $7F`) au format `.byt` (copier ou télécharger en `.s`).
 
-![Onglet Éditeur Charset](screenshots/04-editeur-charset.png)
+![Onglet Éditeur Charset](images/04-editeur-charset.png)
 
 ### Onglet « Notes »
 - Aide-mémoire des attributs ULA, registres VIA 6522 / ACIA 6551, routines ROM Atmos et syntaxe OSDK/XA.
