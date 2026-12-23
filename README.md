@@ -12,6 +12,10 @@
 
 ![oricsimu](images/oricsimu.png)
 
+## [Oric DSK Manager web](https://f4goh.github.io/oric/Oric-DSK-Manager-web/) 
+
+![oricsdsk](images/oricdsk.png)
+
 ## ORIC [gfxPaintV2](https://f4goh.github.io/oric/gfxPaintV2) 
 
 ![GFXPAINTV2](gfxPaintV2/gfxPaint.png)

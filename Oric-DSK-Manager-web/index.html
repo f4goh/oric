@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Oric DSK Manager Web</title>
+    <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+    <div class="app-shell">
+        <!-- Menu Bar -->
+        <header class="menu-bar">
+            <div class="menu-group">
+                <button type="button" class="menu-trigger" data-menu="menu-file">Fichier</button>
+                <div id="menu-file" class="menu-dropdown">
+                    <button type="button" id="actNewDsk">Nouveau</button>
+                    <button type="button" id="actOpenDsk">Ouvrir Dsk...</button>
+                    <button type="button" id="actMergeFile">Fusionner depuis...</button>
+                    <button type="button" id="actSaveDsk">Enregistrer Dsk...</button>
+                    <div class="menu-sep"></div>
+                    <button type="button" id="actExportArchive" disabled>Exporter fichier...</button>
+                    <button type="button" id="actExportBinary" disabled>Exporter en binaire...</button>
+                    <button type="button" id="actExportTap" disabled>Exporter en Tap...</button>
+                </div>
+            </div>
+            <div class="menu-group">
+                <button type="button" class="menu-trigger" data-menu="menu-help">Aide</button>
+                <div id="menu-help" class="menu-dropdown">
+                    <button type="button" id="actHelpInit">Aide chaîne d'init...</button>
+                    <button type="button" id="actAbout">À propos...</button>
+                </div>
+            </div>
+            <div class="menu-status" id="globalStatus">Prêt</div>
+        </header>
+
+        <!-- Main Workspace -->
+        <main class="workspace">
+            <!-- Left Column: File List + Drop Zone + Actions -->
+            <section class="left-pane">
+                <div id="dropZone" class="archive-table-wrap">
+                    <table id="archiveTable" class="archive-table">
+                        <thead>
+                            <tr>
+                                <th>Nom</th>
+                                <th class="col-size">Taille</th>
+                            </tr>
+                        </thead>
+                        <tbody id="archiveTableBody"></tbody>
+                    </table>
+                    <div id="emptyDropHint" class="empty-drop-hint">
+                        Déposer les fichiers ici !
+                    </div>
+                </div>
+
+                <div class="left-toolbar">
+                    <div class="left-btn-group">
+                        <button type="button" id="btnRemoveArchive" class="btn-icon" title="Supprimer le fichier sélectionné" disabled>-</button>
+                        <button type="button" id="btnAddArchive" class="btn-icon" title="Ajouter un fichier">+</button>
+                        <button type="button" id="btnPurgeArchives" class="btn-icon" title="Vider la liste" disabled>x</button>
+                    </div>
+                    <button type="button" id="btnCreateDsk" class="btn-primary">Enregistrer Dsk</button>
+                </div>
+            </section>
+
+            <!-- Right Column: Archive Inspector + Viewer + Disk Geometry -->
+            <section class="right-pane">
+                <!-- Logo Header -->
+                <div class="logo-row">
+                    <img src="assets/oric-dsk-manager.png" alt="ORIC DSK Manager" class="app-logo" />
+                </div>
+
+                <!-- Selected File Properties -->
+                <div class="props-grid">
+                    <div class="prop-row">
+                        <label for="archiveName">Nom</label>
+                        <div class="name-ext-inputs">
+                            <input type="text" id="archiveName" maxlength="9" disabled />
+                            <span class="dot-sep">.</span>
+                            <input type="text" id="archiveExtension" maxlength="3" disabled />
+                        </div>
+                    </div>
+
+                    <div class="prop-row">
+                        <label>Taille</label>
+                        <div class="size-display">
+                            <span id="archiveSize">-</span>
+                            <span class="unit">bytes</span>
+                        </div>
+                    </div>
+
+                    <div class="prop-row prop-row-split">
+                        <div class="addr-fields">
+                            <div class="addr-line">
+                                <label for="archiveLoadAddr">Adr. charg.</label>
+                                <input type="text" id="archiveLoadAddr" maxlength="6" disabled />
+                            </div>
+                            <div class="addr-line">
+                                <label for="archiveExecAddr">Adr. exec.</label>
+                                <input type="text" id="archiveExecAddr" maxlength="6" disabled />
+                            </div>
+                        </div>
+                        <div class="flag-checks">
+                            <label><input type="checkbox" id="chkProtected" disabled /> Protected</label>
+                            <label><input type="checkbox" id="chkExecutable" disabled /> Executable</label>
+                            <label><input type="checkbox" id="chkBlock" disabled /> Block</label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Visionneuse BASIC/HLP/HEX -->
+                <div class="viewer-section">
+                    <div class="viewer-header">
+                        <label for="viewerTextArea">Visionneuse BASIC/HLP/HEX (.BAS/.HLP/.BIN)</label>
+                        <div class="viewer-mode-pills">
+                            <button type="button" class="mode-pill" data-mode="AUTO">Auto</button>
+                            <button type="button" class="mode-pill" data-mode="BAS">BAS</button>
+                            <button type="button" class="mode-pill" data-mode="HLP">HLP</button>
+                            <button type="button" class="mode-pill" data-mode="HEX">HEX</button>
+                        </div>
+                    </div>
+                    <textarea id="viewerTextArea" class="viewer-textarea" spellcheck="false" disabled></textarea>
+                    <div class="viewer-footer">
+                        <span id="viewerStatus" class="viewer-status">-</span>
+                        <div class="viewer-actions">
+                            <button type="button" id="btnConvertBas" class="btn-secondary" disabled>Convertir BAS</button>
+                            <button type="button" id="btnSaveViewer" class="btn-secondary" disabled>Enregistrer</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Disk Geometry & Settings -->
+                <div class="disk-section">
+                    <div class="geom-summary-row">
+                        <span class="geom-title">Géométrie</span>
+                        <span id="diskGeometrySummary" class="geom-summary">SEDORIC - 40T x 2S x 17 - 256B</span>
+                    </div>
+
+                    <div class="disk-options-row">
+                        <label><input type="checkbox" id="chkBoot" checked /> Boot</label>
+                        <label><input type="checkbox" id="chkSingleSided" /> Disquette 1 face</label>
+                        <label>Format
+                            <select id="selFormat">
+                                <option value="SEDORIC" selected>SEDORIC</option>
+                                <option value="JASMIN">JASMIN</option>
+                            </select>
+                        </label>
+                        <label><input type="checkbox" id="chkJasminPatched" checked disabled /> Boot Jasmin patché</label>
+                        <label class="disk-name-wrap">Nom du disque
+                            <input type="text" id="diskName" maxlength="21" value="ORIC DISC" />
+                        </label>
+                    </div>
+
+                    <div class="jasmin-colors-row">
+                        <span>Couleurs du boot Jasmin</span>
+                        <label>Fond
+                            <select id="selBootPaper" disabled>
+                                <option value="-1">Conserver</option>
+                                <option value="0">Noir</option>
+                                <option value="1">Rouge</option>
+                                <option value="2">Vert</option>
+                                <option value="3">Jaune</option>
+                                <option value="4">Bleu</option>
+                                <option value="5">Magenta</option>
+                                <option value="6">Cyan</option>
+                                <option value="7">Blanc</option>
+                            </select>
+                        </label>
+                        <label>Texte
+                            <select id="selBootInk" disabled>
+                                <option value="-1">Conserver</option>
+                                <option value="0">Noir</option>
+                                <option value="1">Rouge</option>
+                                <option value="2">Vert</option>
+                                <option value="3">Jaune</option>
+                                <option value="4">Bleu</option>
+                                <option value="5">Magenta</option>
+                                <option value="6">Cyan</option>
+                                <option value="7">Blanc</option>
+                            </select>
+                        </label>
+                    </div>
+
+                    <div class="init-string-row">
+                        <label for="initString">Chaîne d'init</label>
+                        <input type="text" id="initString" maxlength="60" placeholder='Ex: LOAD "MENU.BAS"' />
+                        <button type="button" id="btnHelpInit" class="btn-help" title="Commandes de la chaîne d'init">?</button>
+                    </div>
+
+                    <div class="usage-row">
+                        <label>Utilisation disque</label>
+                        <div class="progress-wrap">
+                            <div id="usageBar" class="progress-fill" style="width: 0%;"></div>
+                            <span id="usageText" class="progress-text">0 octets utilisés</span>
+                        </div>
+                    </div>
+
+                    <div class="geometry-spinners-row">
+                        <label>Faces <input type="number" id="spinSides" min="1" max="2" value="2" /></label>
+                        <label>Pistes <input type="number" id="spinTracks" min="1" max="80" value="40" /></label>
+                        <label>Secteurs <input type="number" id="spinSectors" min="1" max="18" value="17" /></label>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Hidden File Inputs -->
+    <input type="file" id="inputOpenDsk" accept=".dsk,.DSK,.tap,.TAP" hidden />
+    <input type="file" id="inputMergeFile" accept=".dsk,.DSK,.tap,.TAP" hidden />
+    <input type="file" id="inputAddArchive" multiple hidden />
+
+    <!-- Modal Dialog -->
+    <div id="modalBackdrop" class="modal-backdrop" hidden>
+        <div class="modal-box">
+            <div class="modal-header">
+                <span id="modalTitle">Information</span>
+                <button type="button" id="modalCloseBtn" class="modal-close">&times;</button>
+            </div>
+            <pre id="modalBody" class="modal-body"></pre>
+            <div class="modal-footer">
+                <button type="button" id="modalOkBtn" class="btn-primary">OK</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/boot_assets.js"></script>
+    <script src="js/dsk_formats.js"></script>
+    <script src="js/basic_codec.js"></script>
+    <script src="js/sedoric.js"></script>
+    <script src="js/jasmin.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
