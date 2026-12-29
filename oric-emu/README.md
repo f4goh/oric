@@ -91,13 +91,29 @@ Plus besoin de fichiers `.csv` par jeu ni de configurateur web externe : tout se
 - **`3:INF`** : informations système, état SD, scan I²C0 *(carte F4GOH)*, état manette NES en direct.
 - **`4:PAD`** : mappage personnalisé bouton par bouton de la manette NES vers n'importe quelle touche Oric.
 
+
+### 4. Raccourcis & Menus (Clavier PS/2 et Vrai Clavier Oric)
+
+L'émulateur, le **Configurateur OSD** et le **Mini-Moniteur / Mini-Assembleur Woz** sont entièrement pilotables **sans clavier PS/2** depuis le **vrai clavier Oric Atmos** (`GPIO 5..11`) :
+
+| Clavier PS/2 | Vrai Clavier Oric | Action |
+| :--- | :--- | :--- |
+| **F1** | **`FUNC + 1`** ou **`CTRL + 1`** | Envoi d'une interruption **NMI** |
+| **F2** | **`FUNC + 2`** ou **`CTRL + 0`** *(ou `CTRL + 2`)* | **Reset** de l'Oric Atmos |
+| **F3** | **`FUNC + 3`** ou **`CTRL + 3`** | Ouvre le **Mini-Moniteur / Débogueur 6502** (`A [addr]` Mini-Assembleur Woz, `M`, `D`, `R`, `S`, `G`, `MM`, `F`, `FR`, `FW`, `SNS`, `SNL`, `BMP`, `I2C`, `DIR`, `TAPE`, `RESET`) |
+| **F4 / F11 / F12** | **`FUNC + 4`** ou **`CTRL + 9`** *(ou `CTRL + 4` / `Select+Start` NES)* | Ouvre le **Configurateur OSD** (`1:FIC` `.DSK`/`.TAP`/Snap/BMP, `2:CFG` Mode/Clavier/Palette/Audio, `3:INF` Infos & scan I2C0, `4:PAD` Manette NES) |
+| **TAB** | **`FUNC + Flèche Droite`** ou **`CTRL + Flèche Droite`** | Changer d'onglet dans le Configurateur OSD |
+| **ESC** | **`ESC`** | Quitter le menu, le navigateur ou le mode Assembleur / Moniteur |
+| **Flèches / Entrée / Backspace** | **Flèches / `RETURN` / `DEL`** | Naviguer, valider et saisir les commandes du Moniteur / Assembleur |
+
+
 | Onglet `1:FIC` | Onglet `2:CFG` | Onglet `PAD` (Mapping NES) |
 | :---: | :---: | :---: |
 | ![img06](images/img06.png) | ![img07](images/img07.png) | ![img10](images/img10.png) |
 
 *(Note : ces captures proviennent de la maquette RP2350 ; sur RP2040, les onglets sont `1:FIC`, `2:CFG`, `3:INF`, `4:PAD` sans les options PSRAM/USB-Host.)*
 
-### 4. Mini-Moniteur 6502 (`F3`) & Mini-Assembleur Wozniak (`A [addr]`)
+### 5. Mini-Moniteur 6502 (`F3`) & Mini-Assembleur Wozniak (`A [addr]`)
 Le moniteur intégré (`F3`) inclut un **Mini-Assembleur 6502 interactif** inspiré de celui de Steve Wozniak (Apple II), adapté aux routines ROM de l'Oric Atmos (`CLS`, `PRINT`, `GETKEY`, `HIRES`, `TEXT`, `ZAP`, `EXPLODE`, `SHOOT`, `PING`, etc.) avec calcul automatique des sauts relatifs :
 
 - Documentation complète & exemple vidéo `$BB80` : **[readme_woz.md](readme_woz.md)**
