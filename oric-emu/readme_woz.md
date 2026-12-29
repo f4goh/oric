@@ -1,14 +1,8 @@
-# Mini-Assembleur 6502 « Wozniak » pour Oric Atmos
+# Mini-Assembleur 6502 « Wozniak » pour Oric Atmos (`versionhdmi_woz`)
 
 Intégration d'un **Mini-Assembleur 6502 interactif** inspiré du célèbre *Mini-Assembler* de Steve Wozniak (Apple II), adapté aux routines ROM de l'**Oric Atmos v1.1** et directement intégré au **Mini-Moniteur (`F3`)**.
 
-Firmwares prêts à flasher :
-- Carte F4GOH Oric : [uf2_firmware/oric_rp2040_vga_dsk.uf2](uf2_firmware/oric_rp2040_vga_dsk.uf2)
-- Carte Pico-56 : [uf2_firmware/carte_pico56_oric_vga_dsk.uf2](uf2_firmware/carte_pico56_oric_vga_dsk.uf2)
-
-| Saisie en mode Assembleur (`A 0500`) | Vérification au Désassembleur (`D 0500`) | Exécution en BASIC (`CALL #500`) |
-| :---: | :---: | :---: |
-| ![asm01](images/asm01.png) | ![asm02](images/asm02.png) | ![asm03](images/asm03.png) |
+Firmware prêt à flasher : [oric_rp2350_pizero_woz.uf2](file:///home/alecren/Documents/oric/versionhdmi_woz/oric_rp2350_pizero_woz.uf2)
 
 ---
 
